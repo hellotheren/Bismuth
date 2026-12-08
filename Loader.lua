@@ -1,4 +1,4 @@
-local Iris = loadstring(game:HttpGet("1"))().Init(game.CoreGui)
+local Iris = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/library.lua"))().Init(game.CoreGui)
 
 Iris.UpdateGlobalConfig({
     SelectionImageObjectColor = Color3.fromRGB(255, 255, 255),
