@@ -116,22 +116,39 @@ local S = {
     aimbot = Iris.State(false),
     aimbotKey = Iris.State("E"),
     aimPart = Iris.State("Head"),
-    silentAim = Iris.State(false),
     fovAim = Iris.State(120),
     fovColor = Iris.State(Color3.fromRGB(255, 255, 255)),
     fovRainbow = Iris.State(false),
     teamCheck = Iris.State(false),
     wallCheck = Iris.State(false),
-    triggerBot = Iris.State(false),
 
     noFog = Iris.State(false),
     fullbright = Iris.State(false),
+    
     espPlayers = Iris.State(false),
-    espBox = Iris.State(true),
+    espBox = Iris.State(false),
+    espBoxColor = Iris.State(Color3.fromRGB(255, 255, 255)),
+    espBoxUseESP = Iris.State(true),
+    
+    espSkeleton = Iris.State(false),
+    espSkeletonColor = Iris.State(Color3.fromRGB(255, 255, 255)),
+    espSkeletonUseESP = Iris.State(true),
+    
+    espTracers = Iris.State(false),
+    espTracerColor = Iris.State(Color3.fromRGB(255, 255, 255)),
+    espTracerUseESP = Iris.State(true),
+    espTracerOrigin = Iris.State("Bottom"),
+    
     espName = Iris.State(true),
-    espHealth = Iris.State(true),
+    espHealth = Iris.State(false),
+    espDistance = Iris.State(false),
+    
     fovEnabled = Iris.State(false),
     fovValue = Iris.State(80),
+
+    zoomEnabled = Iris.State(false),
+    zoomKey = Iris.State("Z"),
+    zoomAmount = Iris.State(30),
 
     espColor = Iris.State(Color3.fromRGB(255, 0, 0)),
     sleeperColor = Iris.State(Color3.fromRGB(0, 0, 255)),
@@ -152,6 +169,10 @@ local S = {
     cursorStyle = Iris.State("Crosshair"),
     cursorColor = Iris.State(Color3.fromRGB(255, 255, 255)),
     cursorSize = Iris.State(5),
+    
+    configName = Iris.State("default"),
+    configList = Iris.State({}),
+    selectedConfig = Iris.State(""),
 }
 
 local Themes = {
@@ -337,22 +358,257 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
-local function getClosestPlayer()
+-- ESP DRAWINGS
+local tracers = {}
+local boxes = {}
+local skeletons = {}
+local healthBars = {}
+local distanceTexts = {}
+
+local r15Bones = {
+    {"Head", "UpperTorso"},
+    {"UpperTorso", "LowerTorso"},
+    {"UpperTorso", "LeftUpperArm"},
+    {"LeftUpperArm", "LeftLowerArm"},
+    {"LeftLowerArm", "LeftHand"},
+    {"UpperTorso", "RightUpperArm"},
+    {"RightUpperArm", "RightLowerArm"},
+    {"RightLowerArm", "RightHand"},
+    {"LowerTorso", "LeftUpperLeg"},
+    {"LeftUpperLeg", "LeftLowerLeg"},
+    {"LeftLowerLeg", "LeftFoot"},
+    {"LowerTorso", "RightUpperLeg"},
+    {"RightUpperLeg", "RightLowerLeg"},
+    {"RightLowerLeg", "RightFoot"}
+}
+local r6Bones = {
+    {"Head", "Torso"},
+    {"Torso", "Left Arm"},
+    {"Torso", "Right Arm"},
+    {"Torso", "Left Leg"},
+    {"Torso", "Right Leg"}
+}
+
+local function setupPlayerDrawings(plr)
+    if plr ~= LocalPlayer then
+        tracers[plr] = cheat.utility.new_drawing("Line", {Thickness = 1, Visible = false})
+        boxes[plr] = cheat.utility.new_drawing("Square", {Thickness = 1, Visible = false, Filled = false})
+        healthBars[plr] = cheat.utility.new_drawing("Square", {Thickness = 1, Visible = false, Filled = true})
+        distanceTexts[plr] = cheat.utility.new_drawing("Text", {Size = 14, Center = true, Outline = true, Visible = false})
+        
+        skeletons[plr] = {}
+        for i = 1, 15 do
+            skeletons[plr][i] = cheat.utility.new_drawing("Line", {Thickness = 1, Visible = false})
+        end
+    end
+end
+
+local function removePlayerDrawings(plr)
+    if tracers[plr] then tracers[plr]:Remove() tracers[plr] = nil end
+    if boxes[plr] then boxes[plr]:Remove() boxes[plr] = nil end
+    if healthBars[plr] then healthBars[plr]:Remove() healthBars[plr] = nil end
+    if distanceTexts[plr] then distanceTexts[plr]:Remove() distanceTexts[plr] = nil end
+    if skeletons[plr] then
+        for _, line in ipairs(skeletons[plr]) do line:Remove() end
+        skeletons[plr] = nil
+    end
+end
+
+for _, plr in pairs(Players:GetPlayers()) do setupPlayerDrawings(plr) end
+Players.PlayerAdded:Connect(setupPlayerDrawings)
+Players.PlayerRemoving:Connect(removePlayerDrawings)
+
+cheat.utility.new_renderstepped(function()
+    local screenSize = Camera.ViewportSize
+    
+    for plr, tracer in pairs(tracers) do
+        if plr.Character and plr.Character:FindFirstChild("Humanoid") and plr.Character.Humanoid.Health > 0 and (plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")) then
+            local isTeammate = false
+            local currentTeam = S.teamPlayers:get()
+            if currentTeam then
+                for _, name in ipairs(currentTeam) do
+                    if name == plr.Name then isTeammate = true; break end
+                end
+            end
+
+            local baseColor = isTeammate and S.teamColor:get() or S.espColor:get()
+            
+            -- TRACERS
+            if S.espTracers:get() and S.espPlayers:get() then
+                local targetPart = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
+                local pos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                if onScreen then
+                    local originPos
+                    if S.espTracerOrigin:get() == "Bottom" then
+                        originPos = Vector2.new(screenSize.X / 2, screenSize.Y)
+                    else
+                        originPos = Vector2.new(screenSize.X / 2, screenSize.Y / 2)
+                    end
+                    tracer.From = originPos
+                    tracer.To = Vector2.new(pos.X, pos.Y)
+                    tracer.Color = S.espTracerUseESP:get() and baseColor or S.espTracerColor:get()
+                    tracer.Visible = true
+                else
+                    tracer.Visible = false
+                end
+            else
+                tracer.Visible = false
+            end
+
+            -- BOXES, HEALTH, DISTANCE
+            local box = boxes[plr]
+            local healthBar = healthBars[plr]
+            local distText = distanceTexts[plr]
+            
+            if (S.espBox:get() or S.espHealth:get() or S.espDistance:get()) and S.espPlayers:get() then
+                local head = plr.Character:FindFirstChild("Head")
+                local root = plr.Character:FindFirstChild("HumanoidRootPart") or plr.Character:FindFirstChild("Torso") or plr.Character:FindFirstChild("UpperTorso")
+                local hum = plr.Character:FindFirstChild("Humanoid")
+                
+                if head and root and hum then
+                    local headPos, onScreenHead = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 1, 0))
+                    local rootPos, onScreenRoot = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3.5, 0))
+                    
+                    if onScreenHead and onScreenRoot then
+                        local height = math.abs(headPos.Y - rootPos.Y)
+                        local width = height / 1.8
+                        local boxColor = S.espBoxUseESP:get() and baseColor or S.espBoxColor:get()
+                        
+                        if S.espBox:get() then
+                            box.Size = Vector2.new(width, height)
+                            box.Position = Vector2.new(headPos.X - width / 2, headPos.Y)
+                            box.Color = boxColor
+                            box.Visible = true
+                        else
+                            box.Visible = false
+                        end
+                        
+                        if S.espHealth:get() then
+                            healthBar.Size = Vector2.new(3, height * (hum.Health / hum.MaxHealth))
+                            healthBar.Position = Vector2.new(headPos.X - width / 2 - 5, headPos.Y + (height - (height * (hum.Health / hum.MaxHealth))))
+                            healthBar.Color = Color3.fromHSV(hum.Health / hum.MaxHealth * 0.33, 1, 1)
+                            healthBar.Visible = true
+                        else
+                            healthBar.Visible = false
+                        end
+                        
+                        if S.espDistance:get() then
+                            local distance = math.floor((root.Position - Camera.CFrame.Position).Magnitude)
+                            distText.Text = tostring(distance) .. "m"
+                            distText.Position = Vector2.new(headPos.X, rootPos.Y + 15)
+                            distText.Color = boxColor
+                            distText.Visible = true
+                        else
+                            distText.Visible = false
+                        end
+                    else
+                        box.Visible = false
+                        healthBar.Visible = false
+                        distText.Visible = false
+                    end
+                else
+                    box.Visible = false
+                    healthBar.Visible = false
+                    distText.Visible = false
+                end
+            else
+                box.Visible = false
+                healthBar.Visible = false
+                distText.Visible = false
+            end
+
+            -- SKELETON
+            if S.espSkeleton:get() and S.espPlayers:get() then
+                local isR15 = plr.Character:FindFirstChild("UpperTorso") ~= nil
+                local bonesList = isR15 and r15Bones or r6Bones
+                local skelColor = S.espSkeletonUseESP:get() and baseColor or S.espSkeletonColor:get()
+                
+                for i, bone in ipairs(bonesList) do
+                    local line = skeletons[plr][i]
+                    local part1 = plr.Character:FindFirstChild(bone[1])
+                    local part2 = plr.Character:FindFirstChild(bone[2])
+                    
+                    if part1 and part2 then
+                        local p1, on1 = Camera:WorldToViewportPoint(part1.Position)
+                        local p2, on2 = Camera:WorldToViewportPoint(part2.Position)
+                        
+                        if on1 and on2 then
+                            line.From = Vector2.new(p1.X, p1.Y)
+                            line.To = Vector2.new(p2.X, p2.Y)
+                            line.Color = skelColor
+                            line.Visible = true
+                        else
+                            line.Visible = false
+                        end
+                    else
+                        line.Visible = false
+                    end
+                end
+                
+                for i = #bonesList + 1, #skeletons[plr] do
+                    skeletons[plr][i].Visible = false
+                end
+            else
+                for _, line in ipairs(skeletons[plr]) do line.Visible = false end
+            end
+        else
+            tracer.Visible = false
+            if boxes[plr] then boxes[plr].Visible = false end
+            if healthBars[plr] then healthBars[plr].Visible = false end
+            if distanceTexts[plr] then distanceTexts[plr].Visible = false end
+            if skeletons[plr] then
+                for _, line in ipairs(skeletons[plr]) do line.Visible = false end
+            end
+        end
+    end
+end)
+
+-- ZOOM (KEYBIND)
+local zoomHeld = false
+local defaultFov = 80
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if not S.zoomEnabled:get() then return end
+    
+    local keyString = S.zoomKey:get()
+    if input.KeyCode == Enum.KeyCode[keyString] then
+        zoomHeld = true
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input, gameProcessed)
+    local keyString = S.zoomKey:get()
+    if input.KeyCode == Enum.KeyCode[keyString] then
+        zoomHeld = false
+    end
+end)
+
+cheat.utility.new_renderstepped(function()
+    if S.zoomEnabled:get() and zoomHeld then
+        local targetFov = S.zoomAmount:get()
+        if Camera.FieldOfView ~= targetFov then
+            Camera.FieldOfView = targetFov
+        end
+    else
+        if not S.fovEnabled:get() and Camera.FieldOfView ~= defaultFov then
+            Camera.FieldOfView = defaultFov
+        end
+    end
+end)
+
+local function getClosestTarget()
     local closest = nil
     local shortestDistance = S.fovAim:get()
     local center = Camera.ViewportSize / 2
-
     raycastParams.FilterDescendantsInstances = {LocalPlayer.Character, Camera}
+    local partName = S.aimPart:get()
 
     for _, plr in pairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer and plr.Character and plr.Character:FindFirstChild("Humanoid") then
             local hum = plr.Character.Humanoid
             local isDead = hum.Health <= 0
-            
-            local isTeammate = false
-            if S.teamCheck:get() and plr.Team == LocalPlayer.Team then
-                isTeammate = true
-            end
+            local isTeammate = (S.teamCheck:get() and plr.Team == LocalPlayer.Team)
             
             local currentTeam = S.teamPlayers:get()
             if currentTeam then
@@ -361,34 +617,52 @@ local function getClosestPlayer()
                 end
             end
 
-            local partName = S.aimPart:get()
-            if partName == "Torso" and plr.Character:FindFirstChild("UpperTorso") then
-                partName = "UpperTorso"
-            end
-            
-            local targetPart = plr.Character:FindFirstChild(partName)
+            local pName = partName
+            if pName == "Torso" and plr.Character:FindFirstChild("UpperTorso") then pName = "UpperTorso" end
+            local targetPart = plr.Character:FindFirstChild(pName)
 
             if not isDead and not isTeammate and targetPart then
                 local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
-                
                 if onScreen then
                     local distance = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
                     if distance < shortestDistance then
-                        
                         local canSee = true
                         if S.wallCheck:get() then
-                            local origin = Camera.CFrame.Position
-                            local direction = (targetPart.Position - origin)
-                            local rayResult = Workspace:Raycast(origin, direction, raycastParams)
-                            
-                            if rayResult and rayResult.Instance and not rayResult.Instance:IsDescendantOf(plr.Character) then
-                                canSee = false
-                            end
+                            local rayResult = Workspace:Raycast(Camera.CFrame.Position, (targetPart.Position - Camera.CFrame.Position), raycastParams)
+                            if rayResult and rayResult.Instance and not rayResult.Instance:IsDescendantOf(plr.Character) then canSee = false end
                         end
-
                         if canSee then
                             shortestDistance = distance
                             closest = targetPart
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local sleepersFolder = Workspace:FindFirstChild("Sleepers")
+    if sleepersFolder then
+        for _, model in pairs(sleepersFolder:GetChildren()) do
+            if model:IsA("Model") then
+                local pName = partName
+                if pName == "Torso" and model:FindFirstChild("UpperTorso") then pName = "UpperTorso" end
+                local targetPart = model:FindFirstChild(pName)
+                
+                if targetPart then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                    if onScreen then
+                        local distance = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                        if distance < shortestDistance then
+                            local canSee = true
+                            if S.wallCheck:get() then
+                                local rayResult = Workspace:Raycast(Camera.CFrame.Position, (targetPart.Position - Camera.CFrame.Position), raycastParams)
+                                if rayResult and rayResult.Instance and not rayResult.Instance:IsDescendantOf(model) then canSee = false end
+                            end
+                            if canSee then
+                                shortestDistance = distance
+                                closest = targetPart
+                            end
                         end
                     end
                 end
@@ -405,31 +679,23 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
     local keyString = S.aimbotKey:get()
     if keyString == "" then return end
     
-    if input.KeyCode == Enum.KeyCode[keyString] then
-        aimbotHeld = true
-    elseif input.UserInputType == Enum.UserInputType.MouseButton1 and keyString:lower() == "mousebutton1" then
-        aimbotHeld = true
-    elseif input.UserInputType == Enum.UserInputType.MouseButton2 and keyString:lower() == "mousebutton2" then
-        aimbotHeld = true
-    end
+    if input.KeyCode == Enum.KeyCode[keyString] then aimbotHeld = true
+    elseif input.UserInputType == Enum.UserInputType.MouseButton1 and keyString:lower() == "mousebutton1" then aimbotHeld = true
+    elseif input.UserInputType == Enum.UserInputType.MouseButton2 and keyString:lower() == "mousebutton2" then aimbotHeld = true end
 end)
 
 UserInputService.InputEnded:Connect(function(input, gameProcessed)
     local keyString = S.aimbotKey:get()
     if keyString == "" then return end
 
-    if input.KeyCode == Enum.KeyCode[keyString] then
-        aimbotHeld = false
-    elseif input.UserInputType == Enum.UserInputType.MouseButton1 and keyString:lower() == "mousebutton1" then
-        aimbotHeld = false
-    elseif input.UserInputType == Enum.UserInputType.MouseButton2 and keyString:lower() == "mousebutton2" then
-        aimbotHeld = false
-    end
+    if input.KeyCode == Enum.KeyCode[keyString] then aimbotHeld = false
+    elseif input.UserInputType == Enum.UserInputType.MouseButton1 and keyString:lower() == "mousebutton1" then aimbotHeld = false
+    elseif input.UserInputType == Enum.UserInputType.MouseButton2 and keyString:lower() == "mousebutton2" then aimbotHeld = false end
 end)
 
 cheat.utility.new_renderstepped(function()
     if S.aimbot:get() and aimbotHeld then
-        local target = getClosestPlayer()
+        local target = getClosestTarget()
         if target then
             Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
         end
@@ -440,9 +706,67 @@ cheat.utility.new_renderstepped(function()
     updateLighting()
 end)
 
+-- CONFIG MANAGER
+local function getConfigs()
+    local list = {}
+    if isfolder("Bismuth_Configs") then
+        for _, file in ipairs(listfiles("Bismuth_Configs")) do
+            local name = file:match("([^/\\]+)%.json$")
+            if name then table.insert(list, name) end
+        end
+    end
+    return list
+end
+
+local function saveConfig(name)
+    if not isfolder("Bismuth_Configs") then makefolder("Bismuth_Configs") end
+    local data = {}
+    for k, v in pairs(S) do
+        if typeof(v) == "table" and v.get and k ~= "configList" and k ~= "selectedConfig" and k ~= "configName" then
+            local val = v:get()
+            if typeof(val) == "Color3" then
+                data[k] = {r = val.R, g = val.G, b = val.B}
+            else
+                data[k] = val
+            end
+        end
+    end
+    writefile("Bismuth_Configs/" .. name .. ".json", HttpService:JSONEncode(data))
+    S.configList:set(getConfigs())
+end
+
+local function loadConfig(name)
+    local path = "Bismuth_Configs/" .. name .. ".json"
+    if isfile(path) then
+        local success, decoded = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+        if success and decoded then
+            for k, v in pairs(decoded) do
+                if S[k] and S[k].set then
+                    if type(v) == "table" and v.r then
+                        S[k]:set(Color3.new(v.r, v.g, v.b))
+                    else
+                        S[k]:set(v)
+                    end
+                end
+            end
+            updateESP()
+        end
+    end
+end
+
+local function deleteConfig(name)
+    local path = "Bismuth_Configs/" .. name .. ".json"
+    if isfile(path) then
+        delfile(path)
+        S.configList:set(getConfigs())
+    end
+end
+
+S.configList:set(getConfigs())
+
 local launch = function()
     if S.guiVisible:get() then
-        Iris.Window({"Bismuth Beta 0.1"})
+        Iris.Window({"Bismuth Beta 1.0 Private Niggers"})
         do
             Iris.CollapsingHeader({"Main"})
             do
@@ -479,8 +803,6 @@ local launch = function()
                     "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", 
                     "RightUpperLeg", "RightLowerLeg", "RightFoot" 
                 })
-                local silentAim = Iris.Checkbox({"Silent Aim"}, { isChecked = S.silentAim })
-                local triggerBot = Iris.Checkbox({"Trigger Bot"}, { isChecked = S.triggerBot })
                 local fovAim = Iris.SliderNum({"FOV", 1, 0, 500}, { number = S.fovAim })
                 Iris.InputColor3({"FOV Color"}, { color = S.fovColor })
                 Iris.Checkbox({"Rainbow FOV"}, { isChecked = S.fovRainbow })
@@ -506,13 +828,41 @@ local launch = function()
                     if Camera.FieldOfView ~= targetFov then
                         Camera.FieldOfView = targetFov
                     end
-                else
-                    if Camera.FieldOfView ~= 80 then
-                        Camera.FieldOfView = 80
-                    end
                 end
 
                 local espPlayers = Iris.Checkbox({"Players ESP"}, { isChecked = S.espPlayers })
+                
+                Iris.Tree({"Box ESP"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.espBox })
+                    Iris.Checkbox({"Use ESP Color"}, { isChecked = S.espBoxUseESP })
+                    Iris.InputColor3({"Box Color"}, { color = S.espBoxColor })
+                end
+                Iris.End()
+
+                Iris.Tree({"Skeleton ESP"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.espSkeleton })
+                    Iris.Checkbox({"Use ESP Color"}, { isChecked = S.espSkeletonUseESP })
+                    Iris.InputColor3({"Skeleton Color"}, { color = S.espSkeletonColor })
+                end
+                Iris.End()
+
+                Iris.Tree({"Tracers"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.espTracers })
+                    Iris.Checkbox({"Use ESP Color"}, { isChecked = S.espTracerUseESP })
+                    Iris.InputColor3({"Tracer Color"}, { color = S.espTracerColor })
+                    Iris.ComboArray({"Origin"}, { index = S.espTracerOrigin }, { "Bottom", "Center" })
+                end
+                Iris.End()
+
+                Iris.Tree({"Extra ESP"})
+                do
+                    Iris.Checkbox({"Health"}, { isChecked = S.espHealth })
+                    Iris.Checkbox({"Distance"}, { isChecked = S.espDistance })
+                end
+                Iris.End()
                 
                 Iris.Tree({"Manage Team"})
                 do
@@ -554,10 +904,21 @@ local launch = function()
 
             Iris.CollapsingHeader({"Misc"})
             do
-                local fly = Iris.Checkbox({"Fly"}, { isChecked = S.fly })
-                local flySpeed = Iris.SliderNum({"Fly Speed", 1, 0, 500}, { number = S.flySpeed })
-                local noclip = Iris.Checkbox({"Noclip"}, { isChecked = S.noclip })
-                local antiAfk = Iris.Checkbox({"Anti AFK"}, { isChecked = S.antiAfk })
+                local zoomEnabled = Iris.Checkbox({"Zoom"}, { isChecked = S.zoomEnabled })
+                Iris.InputText({"Zoom Key"}, { text = S.zoomKey })
+                Iris.SliderNum({"Zoom Amount", 1, 10, 120}, { number = S.zoomAmount })
+            end
+            Iris.End()
+
+            Iris.CollapsingHeader({"Config"})
+            do
+                Iris.InputText({"Config Name"}, { text = S.configName })
+                Iris.SameLine()
+                if Iris.Button({"Save"}).clicked() then saveConfig(S.configName:get()) end
+                if Iris.Button({"Load"}).clicked() then loadConfig(S.configName:get()) end
+                if Iris.Button({"Delete"}).clicked() then deleteConfig(S.configName:get()) end
+                Iris.End()
+                Iris.ComboArray({"Available Configs"}, { index = S.selectedConfig }, S.configList:get())
             end
             Iris.End()
 
@@ -609,35 +970,59 @@ local launch = function()
     end
 
     if S.watermarkVisible:get() then
-        Iris.Window({"Bismuth | Watermark"}, { size = Iris.State(Vector2.new(240, 220)), position = Iris.State(Vector2.new(20, 20)) })
+        Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(280, 420)), position = Iris.State(Vector2.new(20, 20)) })
         do
+            Iris.Text({"--- Combat ---"})
             Iris.PushConfig({ TextColor = S.aimbot:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Aimbot [" .. S.aimbotKey:get() .. "]: " .. (S.aimbot:get() and "ON" or "OFF")})
             Iris.PopConfig()
-
-            Iris.PushConfig({ TextColor = S.silentAim:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Silent Aim: " .. (S.silentAim:get() and "ON" or "OFF")})
+            Iris.PushConfig({ TextColor = S.wallCheck:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Wall Check: " .. (S.wallCheck:get() and "ON" or "OFF")})
             Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.teamCheck:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Team Check: " .. (S.teamCheck:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.fovRainbow:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Rainbow FOV: " .. (S.fovRainbow:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.Text({"Aim Part: " .. S.aimPart:get()})
 
+            Iris.Separator()
+            Iris.Text({"--- Visual ---"})
             Iris.PushConfig({ TextColor = S.espPlayers:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Players ESP: " .. (S.espPlayers:get() and "ON" or "OFF")})
             Iris.PopConfig()
-
+            Iris.PushConfig({ TextColor = S.espBox:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"ESP Box: " .. (S.espBox:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.espSkeleton:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Skeleton: " .. (S.espSkeleton:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.espTracers:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Tracers: " .. (S.espTracers:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.espHealth:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"ESP Health: " .. (S.espHealth:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.espDistance:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"ESP Distance: " .. (S.espDistance:get() and "ON" or "OFF")})
+            Iris.PopConfig()
             Iris.PushConfig({ TextColor = S.fullbright:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Fullbright: " .. (S.fullbright:get() and "ON" or "OFF")})
             Iris.PopConfig()
-
             Iris.PushConfig({ TextColor = S.noFog:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"No Fog: " .. (S.noFog:get() and "ON" or "OFF")})
             Iris.PopConfig()
 
-            Iris.PushConfig({ TextColor = S.noclip:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Noclip: " .. (S.noclip:get() and "ON" or "OFF")})
+            Iris.Separator()
+            Iris.Text({"--- Misc & Settings ---"})
+            Iris.PushConfig({ TextColor = S.zoomEnabled:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Zoom [" .. S.zoomKey:get() .. "]: " .. (S.zoomEnabled:get() and "ON" or "OFF")})
             Iris.PopConfig()
-
-            Iris.PushConfig({ TextColor = S.fly:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Fly: " .. (S.fly:get() and "ON" or "OFF")})
-            Iris.PopConfig()
+            Iris.Text({"Theme: " .. S.theme:get()})
+            Iris.Text({"Cursor: " .. S.cursorStyle:get()})
+            Iris.Text({"Config: " .. S.configName:get()})
+            Iris.Text({"Toggle: " .. S.toggleKey:get()})
         end
         Iris.End()
     end
