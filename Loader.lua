@@ -1032,51 +1032,87 @@ local launch = function()
         Iris.End()
     end
 
-    if S.watermarkVisible:get() then
-        Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(280, 500)), position = Iris.State(Vector2.new(20, 20)) })
+       if S.watermarkVisible:get() then
+        Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(300, 650)), position = Iris.State(Vector2.new(20, 20)) })
         do
             Iris.Text({"--- Combat ---"})
+            
+            -- Aimbot info
             Iris.PushConfig({ TextColor = S.aimbot:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Aimbot [" .. S.aimbotKey:get() .. "]: " .. (S.aimbot:get() and "ON" or "OFF")})
             Iris.PopConfig()
+            if S.aimbot:get() then
+                Iris.Text({"  Mode: " .. S.aimbotMode:get() .. " | Part: " .. S.aimPart:get()})
+                Iris.Text({"  FOV: " .. tostring(S.fovAim:get()) .. " | Dist: " .. tostring(S.aimbotMaxDistance:get())})
+                Iris.Text({"  Smooth: " .. string.format("%.2f", S.aimbotSmoothness:get()) .. " | Pred: " .. (S.aimbotPrediction:get() and "ON" or "OFF")})
+            end
+
+            -- Silent Aim info
             Iris.PushConfig({ TextColor = S.silentAim:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Silent [" .. S.silentAimKey:get() .. "]: " .. (S.silentAim:get() and "ON" or "OFF")})
             Iris.PopConfig()
+            if S.silentAim:get() then
+                Iris.Text({"  Mode: " .. S.silentAimMode:get() .. " | Part: " .. S.silentAimPart:get()})
+                Iris.Text({"  FOV: " .. tostring(S.silentAimFov:get()) .. " | Dist: " .. tostring(S.silentAimMaxDistance:get())})
+                Iris.Text({"  Auto: " .. (S.silentAimAutoFire:get() and "ON" or "OFF") .. " | Rate: " .. tostring(S.silentAimFireRate:get())})
+                Iris.Text({"  Seed: " .. tostring(S.silentAimSeed:get())})
+            end
+
+            -- Trigger Bot info
             Iris.PushConfig({ TextColor = S.triggerBot:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Trigger [" .. S.triggerBotKey:get() .. "]: " .. (S.triggerBot:get() and "ON" or "OFF")})
             Iris.PopConfig()
-            Iris.Text({"Aim Part: " .. S.aimPart:get()})
-            Iris.Text({"Silent Part: " .. S.silentAimPart:get()})
-            
-            Iris.PushConfig({ TextColor = Color3.fromRGB(200, 200, 200) })
-            Iris.Text({"Silent Seed: " .. tostring(S.silentAimSeed:get())})
-            Iris.Text({"Trigger Seed: " .. tostring(S.triggerBotSeed:get())})
-            Iris.PopConfig()
+            if S.triggerBot:get() then
+                Iris.Text({"  Part: " .. S.triggerBotPart:get() .. " | FOV: " .. tostring(S.triggerBotFov:get())})
+                Iris.Text({"  Delay: " .. tostring(S.triggerBotDelay:get()) .. "ms | Seed: " .. tostring(S.triggerBotSeed:get())})
+            end
 
             Iris.Separator()
             Iris.Text({"--- Visual ---"})
+            
             Iris.PushConfig({ TextColor = S.espPlayers:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Players ESP: " .. (S.espPlayers:get() and "ON" or "OFF")})
             Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.espBox:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"ESP Box: " .. (S.espBox:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.espSkeleton:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Skeleton: " .. (S.espSkeleton:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.espTracers:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Tracers: " .. (S.espTracers:get() and "ON" or "OFF")})
-            Iris.PopConfig()
+            
+            if S.espPlayers:get() then
+                local espStr = "  Box: " .. (S.espBox:get() and "ON" or "OFF")
+                espStr = espStr .. " | Skel: " .. (S.espSkeleton:get() and "ON" or "OFF")
+                Iris.Text({espStr})
+                
+                local infoStr = "  Name: " .. (S.espName:get() and "ON" or "OFF")
+                infoStr = infoStr .. " | Hp: " .. (S.espHealth:get() and "ON" or "OFF")
+                infoStr = infoStr .. " | Dist: " .. (S.espDistance:get() and "ON" or "OFF")
+                Iris.Text({infoStr})
+                
+                Iris.Text({"  Tracers: " .. (S.espTracers:get() and "ON" or "OFF") .. " | Origin: " .. S.espTracerOrigin:get()})
+            end
+
             Iris.PushConfig({ TextColor = S.fullbright:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Fullbright: " .. (S.fullbright:get() and "ON" or "OFF")})
             Iris.PopConfig()
+
             Iris.PushConfig({ TextColor = S.noFog:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"No Fog: " .. (S.noFog:get() and "ON" or "OFF")})
             Iris.PopConfig()
 
             Iris.Separator()
+            Iris.Text({"--- Misc & Status ---"})
+            
+            Iris.PushConfig({ TextColor = FireRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Fire Remote: " .. (FireRemote and "OK" or "NOT FOUND")})
+            Iris.PopConfig()
+
+            Iris.PushConfig({ TextColor = HitRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Hit Remote: " .. (HitRemote and "OK" or "NOT FOUND")})
+            Iris.PopConfig()
+
+            Iris.PushConfig({ TextColor = S.zoomEnabled:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Zoom [" .. S.zoomKey:get() .. "]: " .. (S.zoomEnabled:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+
             Iris.Text({"Theme: " .. S.theme:get()})
             Iris.Text({"Toggle: " .. S.toggleKey:get()})
+            Iris.Text({"Config: " .. S.configName:get()})
         end
         Iris.End()
     end
