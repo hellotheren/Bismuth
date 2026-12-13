@@ -139,7 +139,7 @@ local S = {
     espTracerUseESP = Iris.State(true),
     espTracerOrigin = Iris.State("Bottom"),
     
-    espName = Iris.State(true),
+    espName = Iris.State(false),
     espHealth = Iris.State(false),
     espDistance = Iris.State(false),
     
@@ -155,16 +155,11 @@ local S = {
     teamColor = Iris.State(Color3.fromRGB(0, 255, 0)),
     teamPlayers = Iris.State({}),
 
-    fly = Iris.State(false),
-    flySpeed = Iris.State(50),
-    noclip = Iris.State(false),
-    antiAfk = Iris.State(false),
-
     theme = Iris.State("Purple"),
     uiScale = Iris.State(1),
     toggleKey = Iris.State("RightShift"),
     guiVisible = Iris.State(true),
-    watermarkVisible = Iris.State(true),
+    watermarkVisible = Iris.State(false),
 
     cursorStyle = Iris.State("Crosshair"),
     cursorColor = Iris.State(Color3.fromRGB(255, 255, 255)),
@@ -358,12 +353,12 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- ESP DRAWINGS
 local tracers = {}
 local boxes = {}
 local skeletons = {}
 local healthBars = {}
 local distanceTexts = {}
+local nameTexts = {}
 
 local r15Bones = {
     {"Head", "UpperTorso"},
@@ -395,6 +390,7 @@ local function setupPlayerDrawings(plr)
         boxes[plr] = cheat.utility.new_drawing("Square", {Thickness = 1, Visible = false, Filled = false})
         healthBars[plr] = cheat.utility.new_drawing("Square", {Thickness = 1, Visible = false, Filled = true})
         distanceTexts[plr] = cheat.utility.new_drawing("Text", {Size = 14, Center = true, Outline = true, Visible = false})
+        nameTexts[plr] = cheat.utility.new_drawing("Text", {Size = 14, Center = true, Outline = true, Visible = false})
         
         skeletons[plr] = {}
         for i = 1, 15 do
@@ -408,6 +404,7 @@ local function removePlayerDrawings(plr)
     if boxes[plr] then boxes[plr]:Remove() boxes[plr] = nil end
     if healthBars[plr] then healthBars[plr]:Remove() healthBars[plr] = nil end
     if distanceTexts[plr] then distanceTexts[plr]:Remove() distanceTexts[plr] = nil end
+    if nameTexts[plr] then nameTexts[plr]:Remove() nameTexts[plr] = nil end
     if skeletons[plr] then
         for _, line in ipairs(skeletons[plr]) do line:Remove() end
         skeletons[plr] = nil
@@ -433,7 +430,6 @@ cheat.utility.new_renderstepped(function()
 
             local baseColor = isTeammate and S.teamColor:get() or S.espColor:get()
             
-            -- TRACERS
             if S.espTracers:get() and S.espPlayers:get() then
                 local targetPart = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
                 local pos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
@@ -455,12 +451,12 @@ cheat.utility.new_renderstepped(function()
                 tracer.Visible = false
             end
 
-            -- BOXES, HEALTH, DISTANCE
             local box = boxes[plr]
             local healthBar = healthBars[plr]
             local distText = distanceTexts[plr]
+            local nameText = nameTexts[plr]
             
-            if (S.espBox:get() or S.espHealth:get() or S.espDistance:get()) and S.espPlayers:get() then
+            if (S.espBox:get() or S.espHealth:get() or S.espDistance:get() or S.espName:get()) and S.espPlayers:get() then
                 local head = plr.Character:FindFirstChild("Head")
                 local root = plr.Character:FindFirstChild("HumanoidRootPart") or plr.Character:FindFirstChild("Torso") or plr.Character:FindFirstChild("UpperTorso")
                 local hum = plr.Character:FindFirstChild("Humanoid")
@@ -501,23 +497,34 @@ cheat.utility.new_renderstepped(function()
                         else
                             distText.Visible = false
                         end
+
+                        if S.espName:get() then
+                            nameText.Text = plr.Name
+                            nameText.Position = Vector2.new(headPos.X, headPos.Y - 15)
+                            nameText.Color = boxColor
+                            nameText.Visible = true
+                        else
+                            nameText.Visible = false
+                        end
                     else
                         box.Visible = false
                         healthBar.Visible = false
                         distText.Visible = false
+                        nameText.Visible = false
                     end
                 else
                     box.Visible = false
                     healthBar.Visible = false
                     distText.Visible = false
+                    nameText.Visible = false
                 end
             else
                 box.Visible = false
                 healthBar.Visible = false
                 distText.Visible = false
+                nameText.Visible = false
             end
 
-            -- SKELETON
             if S.espSkeleton:get() and S.espPlayers:get() then
                 local isR15 = plr.Character:FindFirstChild("UpperTorso") ~= nil
                 local bonesList = isR15 and r15Bones or r6Bones
@@ -556,6 +563,7 @@ cheat.utility.new_renderstepped(function()
             if boxes[plr] then boxes[plr].Visible = false end
             if healthBars[plr] then healthBars[plr].Visible = false end
             if distanceTexts[plr] then distanceTexts[plr].Visible = false end
+            if nameTexts[plr] then nameTexts[plr].Visible = false end
             if skeletons[plr] then
                 for _, line in ipairs(skeletons[plr]) do line.Visible = false end
             end
@@ -563,23 +571,36 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- ZOOM (KEYBIND)
+local function getInputKey(input, keyString)
+    if keyString == "" then return false end
+    
+    if input.UserInputType == Enum.UserInputType.MouseButton1 and keyString:lower() == "mousebutton1" then return true end
+    if input.UserInputType == Enum.UserInputType.MouseButton2 and keyString:lower() == "mousebutton2" then return true end
+    if input.UserInputType == Enum.UserInputType.MouseButton3 and keyString:lower() == "mousebutton3" then return true end
+    
+    if input.UserInputType == Enum.UserInputType.Keyboard then
+        local success, keyCode = pcall(function() return Enum.KeyCode[keyString] end)
+        if success and keyCode and input.KeyCode == keyCode then 
+            return true 
+        end
+    end
+    
+    return false
+end
+
 local zoomHeld = false
 local defaultFov = 80
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     if not S.zoomEnabled:get() then return end
-    
-    local keyString = S.zoomKey:get()
-    if input.KeyCode == Enum.KeyCode[keyString] then
+    if getInputKey(input, S.zoomKey:get()) then
         zoomHeld = true
     end
 end)
 
 UserInputService.InputEnded:Connect(function(input, gameProcessed)
-    local keyString = S.zoomKey:get()
-    if input.KeyCode == Enum.KeyCode[keyString] then
+    if getInputKey(input, S.zoomKey:get()) then
         zoomHeld = false
     end
 end)
@@ -676,21 +697,15 @@ local aimbotHeld = false
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
-    local keyString = S.aimbotKey:get()
-    if keyString == "" then return end
-    
-    if input.KeyCode == Enum.KeyCode[keyString] then aimbotHeld = true
-    elseif input.UserInputType == Enum.UserInputType.MouseButton1 and keyString:lower() == "mousebutton1" then aimbotHeld = true
-    elseif input.UserInputType == Enum.UserInputType.MouseButton2 and keyString:lower() == "mousebutton2" then aimbotHeld = true end
+    if getInputKey(input, S.aimbotKey:get()) then
+        aimbotHeld = true
+    end
 end)
 
 UserInputService.InputEnded:Connect(function(input, gameProcessed)
-    local keyString = S.aimbotKey:get()
-    if keyString == "" then return end
-
-    if input.KeyCode == Enum.KeyCode[keyString] then aimbotHeld = false
-    elseif input.UserInputType == Enum.UserInputType.MouseButton1 and keyString:lower() == "mousebutton1" then aimbotHeld = false
-    elseif input.UserInputType == Enum.UserInputType.MouseButton2 and keyString:lower() == "mousebutton2" then aimbotHeld = false end
+    if getInputKey(input, S.aimbotKey:get()) then
+        aimbotHeld = false
+    end
 end)
 
 cheat.utility.new_renderstepped(function()
@@ -706,7 +721,6 @@ cheat.utility.new_renderstepped(function()
     updateLighting()
 end)
 
--- CONFIG MANAGER
 local function getConfigs()
     local list = {}
     if isfolder("Bismuth_Configs") then
@@ -766,7 +780,7 @@ S.configList:set(getConfigs())
 
 local launch = function()
     if S.guiVisible:get() then
-        Iris.Window({"Bismuth Beta 1.0 Private Niggers"})
+        Iris.Window({"Bismuth 1.0 Private Niggers Lol"})
         do
             Iris.CollapsingHeader({"Main"})
             do
@@ -859,6 +873,7 @@ local launch = function()
 
                 Iris.Tree({"Extra ESP"})
                 do
+                    Iris.Checkbox({"Name"}, { isChecked = S.espName })
                     Iris.Checkbox({"Health"}, { isChecked = S.espHealth })
                     Iris.Checkbox({"Distance"}, { isChecked = S.espDistance })
                 end
@@ -947,14 +962,11 @@ local launch = function()
                         getgenv().BismuthKeyConnection:Disconnect()
                     end
                     local newKey = S.toggleKey:get()
-                    local keyCode = Enum.KeyCode[newKey]
-                    if keyCode then
-                        getgenv().BismuthKeyConnection = UserInputService.InputBegan:Connect(function(input, processed)
-                            if not processed and input.KeyCode == keyCode then
-                                S.guiVisible:set(not S.guiVisible:get())
-                            end
-                        end)
-                    end
+                    getgenv().BismuthKeyConnection = UserInputService.InputBegan:Connect(function(input, processed)
+                        if not processed and getInputKey(input, newKey) then
+                            S.guiVisible:set(not S.guiVisible:get())
+                        end
+                    end)
                 end
 
                 Iris.Separator()
@@ -1000,6 +1012,9 @@ local launch = function()
             Iris.PopConfig()
             Iris.PushConfig({ TextColor = S.espTracers:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Tracers: " .. (S.espTracers:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.espName:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"ESP Name: " .. (S.espName:get() and "ON" or "OFF")})
             Iris.PopConfig()
             Iris.PushConfig({ TextColor = S.espHealth:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"ESP Health: " .. (S.espHealth:get() and "ON" or "OFF")})
