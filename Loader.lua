@@ -91,7 +91,7 @@ local S = {
     teamCheck = Iris.State(false),
     wallCheck = Iris.State(false),
     aimbotSmoothness = Iris.State(0),
-    aimbotPrediction = Iris.State(false),
+    aimbotPrediction = Iris.State("auto"),
     aimbotPredictionTime = Iris.State(0.1),
     aimbotMode = Iris.State("Hold"),
     aimbotMaxDistance = Iris.State(1000),
@@ -106,8 +106,8 @@ local S = {
     silentAimMode = Iris.State("Hold"),
     silentAimAutoFire = Iris.State(true),
     silentAimFireRate = Iris.State(8),
-    silentAimPrediction = Iris.State(true),
-    silentAimPredictionTime = Iris.State(0.08),
+    silentAimPrediction = Iris.State("auto"),
+    silentAimPredictionTime = Iris.State(0.25),
     silentAimSeed = Iris.State("auto"),
 
     triggerBot = Iris.State(false),
@@ -118,9 +118,13 @@ local S = {
     triggerBotWallCheck = Iris.State(true),
     triggerBotDelay = Iris.State(50),
     triggerBotSeed = Iris.State("auto"),
+    triggerBotPrediction = Iris.State("auto"),
 
     noFog = Iris.State(false),
     fullbright = Iris.State(false),
+    showRay = Iris.State(true),
+    rayColor = Iris.State(Color3.fromRGB(255, 190, 70)),
+    rayLength = Iris.State(1.5),
 
     espPlayers = Iris.State(false),
     espBox = Iris.State(false),
@@ -241,7 +245,114 @@ local function getShotOrigin()
     return Workspace.CurrentCamera.CFrame.Position
 end
 
--- Отправляем Fire и Hit
+-- ==================== BALLISTICS & AUTO PREDICT ====================
+
+local BULLET_SPEED = 100000  -- hitscan
+local GRAVITY = 0
+local USE_GRAVITY_COMP = false
+local VERTICAL_RISE_PER_100 = 0.008 -- как в игре: на 100 studs подъём 0.008 по Y
+
+local function getPingSeconds()
+    local ok, ping = pcall(function()
+        if LocalPlayer.GetNetworkPing then
+            return LocalPlayer:GetNetworkPing()
+        end
+        return 0
+    end)
+    if ok and type(ping) == "number" and ping == ping then
+        return ping * 0.5
+    end
+    return 0.05
+end
+
+local function getPredictTime(mode, manualValue, part, origin)
+    if mode == "manual" then
+        return tonumber(manualValue) or 0
+    end
+    local ping = getPingSeconds()
+    local distance = 0
+    if part and origin then
+        distance = (part.Position - origin).Magnitude
+    end
+    local flight = distance / BULLET_SPEED
+    return ping + flight
+end
+
+local function getPredicted(part, origin, mode, manualValue)
+    if not part then return nil end
+    local t = getPredictTime(mode, manualValue, part, origin)
+    local v = part.AssemblyLinearVelocity
+    if v.Magnitude < 0.1 then return part.Position end
+    return part.Position + v * t
+end
+
+-- Компенсация подъёма: как в игре, на каждые 100 studs +0.008 по Y
+local function applyVerticalRise(origin, targetPos)
+    local dist = (targetPos - origin).Magnitude
+    if dist < 50 then return targetPos end
+    local rise = (dist / 100) * VERTICAL_RISE_PER_100
+    return targetPos + Vector3.new(0, rise, 0)
+end
+
+-- Совместимость со старым вызовом
+local function applyGravityCompensation(origin, targetPos)
+    return applyVerticalRise(origin, targetPos)
+end
+
+-- ==================== WORLD TO SCREEN (zoom-safe) ====================
+
+local function worldToScreen(pos)
+    local cam = Workspace.CurrentCamera
+    if not cam then return Vector2.new(0,0), false end
+    local sp, on = cam:WorldToViewportPoint(pos)
+    return Vector2.new(sp.X, sp.Y), on
+end
+
+-- ==================== RAY VISUALIZER ====================
+
+local rayFolder = Instance.new("Folder")
+rayFolder.Name = "BismuthRays"
+rayFolder.Parent = Workspace
+
+local function drawShotRay(origin, direction, length)
+    if not S.showRay:get() then return end
+    local endPos = origin + direction.Unit * length
+
+    local part = Instance.new("Part")
+    part.Name = "BismuthRay"
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanQuery = false
+    part.CanTouch = false
+    part.CastShadow = false
+    part.Material = Enum.Material.Neon
+    part.Color = S.rayColor:get()
+    part.Transparency = 0.35
+    part.Size = Vector3.new(0.15, 0.15, (endPos - origin).Magnitude)
+    part.CFrame = CFrame.lookAt(origin, endPos) * CFrame.new(0, 0, -part.Size.Z / 2)
+    part.Parent = rayFolder
+
+    local light = Instance.new("PointLight")
+    light.Color = S.rayColor:get()
+    light.Brightness = 2
+    light.Range = 12
+    light.Shadows = false
+    light.Parent = part
+
+    task.delay(S.rayLength:get(), function()
+        if part and part.Parent then
+            local tweenService = game:GetService("TweenService")
+            local tw = tweenService:Create(part, TweenInfo.new(0.4), { Transparency = 1 })
+            tw:Play()
+            task.delay(0.4, function()
+                if part and part.Parent then part:Destroy() end
+            end)
+        end
+    end)
+end
+
+-- ==================== SEND FIRE ====================
+
 local function sendFire(origin, direction, targetPart, seedValue, isTrigger)
     if not FireRemote then return false end
     
@@ -251,20 +362,16 @@ local function sendFire(origin, direction, targetPart, seedValue, isTrigger)
     
     local claim = { id = s, t = serverTime, c = true }
     
-    -- 1. Отправляем выстрел
     pcall(function()
         FireRemote:FireServer(origin, dir, s, claim)
     end)
-    
-    -- 2. Если есть HitRemote и цель валидна, отправляем урон
+
+    drawShotRay(origin, dir, 300)
+
     if HitRemote and targetPart then
-        local model = targetPart:FindFirstAncestorOfClass("Model")
         local hitPos = targetPart.Position
-        
-        task.wait() -- Даем серверу обработать Fire
-        
+        task.wait()
         pcall(function()
-            -- Аргументы как в твоем логе: id, pellet, part, position, time
             HitRemote:FireServer(s, 1, targetPart, hitPos, Workspace:GetServerTimeNow())
         end)
     end
@@ -308,6 +415,7 @@ local function unloadGui()
     if Iris and Iris.Shutdown then pcall(Iris.Shutdown) end
     cheat.utility.unload()
     UserInputService.MouseIconEnabled = true
+    if rayFolder then rayFolder:Destroy() end
     if getgenv().Light_Original then
         pcall(function()
             Lighting.FogEnd = getgenv().Light_Original.FogEnd
@@ -394,18 +502,19 @@ local silentFovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumS
 local triggerFovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
 
 cheat.utility.new_renderstepped(function()
-    fovCircle.Position = Camera.ViewportSize / 2
+    local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Camera.ViewportSize
+    fovCircle.Position = vp / 2
     fovCircle.Radius = S.fovAim:get()
     fovCircle.Visible = S.aimbot:get()
     if S.fovRainbow:get() then fovCircle.Color = Color3.fromHSV(tick() % 1, 1, 1)
     else fovCircle.Color = S.fovColor:get() end
 
-    silentFovCircle.Position = Camera.ViewportSize / 2
+    silentFovCircle.Position = vp / 2
     silentFovCircle.Radius = S.silentAimFov:get()
     silentFovCircle.Visible = S.silentAim:get()
     silentFovCircle.Color = Color3.fromRGB(255, 100, 100)
 
-    triggerFovCircle.Position = Camera.ViewportSize / 2
+    triggerFovCircle.Position = vp / 2
     triggerFovCircle.Radius = S.triggerBotFov:get()
     triggerFovCircle.Visible = S.triggerBot:get()
     triggerFovCircle.Color = Color3.fromRGB(100, 255, 100)
@@ -450,7 +559,9 @@ Players.PlayerAdded:Connect(setupPlayerDrawings)
 Players.PlayerRemoving:Connect(removePlayerDrawings)
 
 cheat.utility.new_renderstepped(function()
-    local screenSize = Camera.ViewportSize
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    local screenSize = cam.ViewportSize
     for plr, tracer in pairs(tracers) do
         if plr.Character and plr.Character:FindFirstChild("Humanoid") and plr.Character.Humanoid.Health > 0 and (plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")) then
             local isMate = false
@@ -460,10 +571,10 @@ cheat.utility.new_renderstepped(function()
 
             if S.espTracers:get() and S.espPlayers:get() then
                 local tp = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
-                local pos, on = Camera:WorldToViewportPoint(tp.Position)
+                local pos, on = worldToScreen(tp.Position)
                 if on then
                     local o = S.espTracerOrigin:get() == "Bottom" and Vector2.new(screenSize.X/2, screenSize.Y) or Vector2.new(screenSize.X/2, screenSize.Y/2)
-                    tracer.From = o tracer.To = Vector2.new(pos.X, pos.Y)
+                    tracer.From = o tracer.To = pos
                     tracer.Color = S.espTracerUseESP:get() and baseColor or S.espTracerColor:get()
                     tracer.Visible = true
                 else tracer.Visible = false end
@@ -475,8 +586,8 @@ cheat.utility.new_renderstepped(function()
                 local root = plr.Character:FindFirstChild("HumanoidRootPart") or plr.Character:FindFirstChild("Torso") or plr.Character:FindFirstChild("UpperTorso")
                 local hum = plr.Character:FindFirstChild("Humanoid")
                 if head and root and hum then
-                    local hp, onH = Camera:WorldToViewportPoint(head.Position + Vector3.new(0,1,0))
-                    local rp, onR = Camera:WorldToViewportPoint(root.Position - Vector3.new(0,3.5,0))
+                    local hp, onH = worldToScreen(head.Position + Vector3.new(0,1,0))
+                    local rp, onR = worldToScreen(root.Position - Vector3.new(0,3.5,0))
                     if onH and onR then
                         local h = math.abs(hp.Y - rp.Y) local w = h / 1.8
                         local bc = S.espBoxUseESP:get() and baseColor or S.espBoxColor:get()
@@ -491,7 +602,7 @@ cheat.utility.new_renderstepped(function()
                             hb.Visible = true
                         else hb.Visible = false end
                         if S.espDistance:get() then
-                            dt.Text = tostring(math.floor((root.Position - Camera.CFrame.Position).Magnitude)) .. "m"
+                            dt.Text = tostring(math.floor((root.Position - cam.CFrame.Position).Magnitude)) .. "m"
                             dt.Position = Vector2.new(hp.X, rp.Y + 15) dt.Color = bc dt.Visible = true
                         else dt.Visible = false end
                         if S.espName:get() then
@@ -511,10 +622,10 @@ cheat.utility.new_renderstepped(function()
                     local p1 = plr.Character:FindFirstChild(bone[1])
                     local p2 = plr.Character:FindFirstChild(bone[2])
                     if p1 and p2 then
-                        local s1, o1 = Camera:WorldToViewportPoint(p1.Position)
-                        local s2, o2 = Camera:WorldToViewportPoint(p2.Position)
+                        local s1, o1 = worldToScreen(p1.Position)
+                        local s2, o2 = worldToScreen(p2.Position)
                         if o1 and o2 then
-                            line.From = Vector2.new(s1.X, s1.Y) line.To = Vector2.new(s2.X, s2.Y)
+                            line.From = s1 line.To = s2
                             line.Color = sc line.Visible = true
                         else line.Visible = false end
                     else line.Visible = false end
@@ -571,13 +682,6 @@ end)
 
 -- ==================== TARGET FINDING ====================
 
-local function getPredicted(part, t)
-    if not part then return nil end
-    local v = part.AssemblyLinearVelocity
-    if v.Magnitude < 1 then return part.Position end
-    return part.Position + v * t
-end
-
 local function isMate(plr)
     local ct = S.teamPlayers:get()
     if ct then for _, n in ipairs(ct) do if n == plr.Name then return true end end end
@@ -588,8 +692,10 @@ end
 local function findTarget(fov, partName, maxDist, teamCheck, wallCheck, params)
     if not LocalPlayer.Character then return nil end
     local closest, shortest = nil, fov
-    local center = Camera.ViewportSize / 2
-    params.FilterDescendantsInstances = {LocalPlayer.Character, Camera}
+    local cam = Workspace.CurrentCamera
+    if not cam then return nil end
+    local center = cam.ViewportSize / 2
+    params.FilterDescendantsInstances = {LocalPlayer.Character, cam}
 
     for _, plr in pairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer and plr.Character and plr.Character:FindFirstChild("Humanoid") then
@@ -599,15 +705,15 @@ local function findTarget(fov, partName, maxDist, teamCheck, wallCheck, params)
                 if pName == "Torso" and plr.Character:FindFirstChild("UpperTorso") then pName = "UpperTorso" end
                 local tp = plr.Character:FindFirstChild(pName)
                 if tp then
-                    local wd = (tp.Position - Camera.CFrame.Position).Magnitude
+                    local wd = (tp.Position - cam.CFrame.Position).Magnitude
                     if wd <= maxDist then
-                        local sp, on = Camera:WorldToViewportPoint(tp.Position)
+                        local sp, on = worldToScreen(tp.Position)
                         if on then
-                            local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                            local d = (sp - center).Magnitude
                             if d < shortest then
                                 local canSee = true
                                 if wallCheck then
-                                    local r = Workspace:Raycast(Camera.CFrame.Position, tp.Position - Camera.CFrame.Position, params)
+                                    local r = Workspace:Raycast(cam.CFrame.Position, tp.Position - cam.CFrame.Position, params)
                                     if r and not r.Instance:IsDescendantOf(plr.Character) then canSee = false end
                                 end
                                 if canSee then shortest = d closest = tp end
@@ -627,15 +733,15 @@ local function findTarget(fov, partName, maxDist, teamCheck, wallCheck, params)
                 if pName == "Torso" and model:FindFirstChild("UpperTorso") then pName = "UpperTorso" end
                 local tp = model:FindFirstChild(pName)
                 if tp then
-                    local wd = (tp.Position - Camera.CFrame.Position).Magnitude
+                    local wd = (tp.Position - cam.CFrame.Position).Magnitude
                     if wd <= maxDist then
-                        local sp, on = Camera:WorldToViewportPoint(tp.Position)
+                        local sp, on = worldToScreen(tp.Position)
                         if on then
-                            local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                            local d = (sp - center).Magnitude
                             if d < shortest then
                                 local canSee = true
                                 if wallCheck then
-                                    local r = Workspace:Raycast(Camera.CFrame.Position, tp.Position - Camera.CFrame.Position, params)
+                                    local r = Workspace:Raycast(cam.CFrame.Position, tp.Position - cam.CFrame.Position, params)
                                     if r and not r.Instance:IsDescendantOf(model) then canSee = false end
                                 end
                                 if canSee then shortest = d closest = tp end
@@ -682,12 +788,16 @@ RunService:BindToRenderStep("BismuthAimbot", Enum.RenderPriority.Camera.Value + 
     if not (aimbotHeld or aimbotToggled) then return end
     local t = findTarget(S.fovAim:get(), S.aimPart:get(), S.aimbotMaxDistance:get(), S.teamCheck:get(), S.wallCheck:get(), raycastParams)
     if not t then return end
-    local pos = t.Position
-    if S.aimbotPrediction:get() then pos = getPredicted(t, S.aimbotPredictionTime:get()) end
-    local goal = CFrame.new(Camera.CFrame.Position, pos)
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    local origin = cam.CFrame.Position
+    local pos = getPredicted(t, origin, S.aimbotPrediction:get(), S.aimbotPredictionTime:get())
+    if not pos then pos = t.Position end
+    pos = applyGravityCompensation(origin, pos)
+    local goal = CFrame.new(cam.CFrame.Position, pos)
     local sm = S.aimbotSmoothness:get()
-    if sm > 0.001 then Camera.CFrame = Camera.CFrame:Lerp(goal, math.clamp(1 - sm, 0.01, 1))
-    else Camera.CFrame = goal end
+    if sm > 0.001 then cam.CFrame = cam.CFrame:Lerp(goal, math.clamp(1 - sm, 0.01, 1))
+    else cam.CFrame = goal end
 end)
 
 -- ==================== SILENT AIM ====================
@@ -711,8 +821,9 @@ cheat.utility.new_renderstepped(function(dt)
     local origin = getShotOrigin()
     if not origin then return end
 
-    local pos = t.Position
-    if S.silentAimPrediction:get() then pos = getPredicted(t, S.silentAimPredictionTime:get()) end
+    local pos = getPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get())
+    if not pos then pos = t.Position end
+    pos = applyGravityCompensation(origin, pos)
 
     local dir = pos - origin
     sendFire(origin, dir, t, S.silentAimSeed:get(), false)
@@ -732,8 +843,9 @@ UserInputService.InputBegan:Connect(function(input, gp)
     local origin = getShotOrigin()
     if not origin then return end
     
-    local pos = t.Position
-    if S.silentAimPrediction:get() then pos = getPredicted(t, S.silentAimPredictionTime:get()) end
+    local pos = getPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get())
+    if not pos then pos = t.Position end
+    pos = applyGravityCompensation(origin, pos)
     
     local dir = pos - origin
     sendFire(origin, dir, t, S.silentAimSeed:get(), false)
@@ -758,7 +870,10 @@ cheat.utility.new_renderstepped(function()
     if not origin then return end
 
     triggerLastFire = now
-    local dir = t.Position - origin
+    local pos = getPredicted(t, origin, S.triggerBotPrediction:get(), 0.08)
+    if not pos then pos = t.Position end
+    pos = applyGravityCompensation(origin, pos)
+    local dir = pos - origin
     sendFire(origin, dir, t, S.triggerBotSeed:get(), true)
 end)
 
@@ -857,7 +972,7 @@ local launch = function()
                     Iris.SliderNum({"FOV", 1, 0, 500}, { number = S.fovAim })
                     Iris.SliderNum({"Max Distance", 10, 0, 2000}, { number = S.aimbotMaxDistance })
                     Iris.SliderNum({"Smoothness", 0.01, 0, 1}, { number = S.aimbotSmoothness })
-                    Iris.Checkbox({"Prediction"}, { isChecked = S.aimbotPrediction })
+                    Iris.ComboArray({"Prediction"}, { index = S.aimbotPrediction }, { "auto", "manual" })
                     Iris.SliderNum({"Prediction Time", 0.01, 0, 1}, { number = S.aimbotPredictionTime })
                     Iris.InputColor3({"FOV Color"}, { color = S.fovColor })
                     Iris.Checkbox({"Rainbow FOV"}, { isChecked = S.fovRainbow })
@@ -883,7 +998,7 @@ local launch = function()
                     Iris.InputText({"Seed (auto or number)"}, { text = S.silentAimSeed })
                     Iris.Checkbox({"Auto Fire"}, { isChecked = S.silentAimAutoFire })
                     Iris.SliderNum({"Fire Rate (shots/s)", 1, 1, 30}, { number = S.silentAimFireRate })
-                    Iris.Checkbox({"Prediction"}, { isChecked = S.silentAimPrediction })
+                    Iris.ComboArray({"Prediction"}, { index = S.silentAimPrediction }, { "auto", "manual" })
                     Iris.SliderNum({"Prediction Time", 0.01, 0, 1}, { number = S.silentAimPredictionTime })
                     Iris.Checkbox({"Team Check"}, { isChecked = S.silentAimTeamCheck })
                     Iris.Checkbox({"Wall Check"}, { isChecked = S.silentAimWallCheck })
@@ -900,8 +1015,17 @@ local launch = function()
                     Iris.SliderNum({"FOV", 1, 0, 50}, { number = S.triggerBotFov })
                     Iris.SliderNum({"Delay (ms)", 1, 0, 500}, { number = S.triggerBotDelay })
                     Iris.InputText({"Seed (auto or number)"}, { text = S.triggerBotSeed })
+                    Iris.ComboArray({"Prediction"}, { index = S.triggerBotPrediction }, { "auto", "manual" })
                     Iris.Checkbox({"Team Check"}, { isChecked = S.triggerBotTeamCheck })
                     Iris.Checkbox({"Wall Check"}, { isChecked = S.triggerBotWallCheck })
+                end
+                Iris.End()
+
+                Iris.Tree({"Ray Visualizer"})
+                do
+                    Iris.Checkbox({"Show Ray"}, { isChecked = S.showRay })
+                    Iris.InputColor3({"Ray Color"}, { color = S.rayColor })
+                    Iris.SliderNum({"Ray Duration", 0.1, 0.1, 5}, { number = S.rayLength })
                 end
                 Iris.End()
             end
@@ -1032,87 +1156,98 @@ local launch = function()
         Iris.End()
     end
 
-       if S.watermarkVisible:get() then
-        Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(300, 650)), position = Iris.State(Vector2.new(20, 20)) })
+    if S.watermarkVisible:get() then
+        Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(340, 760)), position = Iris.State(Vector2.new(20, 20)) })
         do
-            Iris.Text({"--- Combat ---"})
-            
-            -- Aimbot info
-            Iris.PushConfig({ TextColor = S.aimbot:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Aimbot [" .. S.aimbotKey:get() .. "]: " .. (S.aimbot:get() and "ON" or "OFF")})
+            Iris.Text({"--- Status ---"})
+            Iris.PushConfig({ TextColor = FireRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Fire Remote: " .. (FireRemote and "OK" or "MISSING")})
             Iris.PopConfig()
-            if S.aimbot:get() then
-                Iris.Text({"  Mode: " .. S.aimbotMode:get() .. " | Part: " .. S.aimPart:get()})
-                Iris.Text({"  FOV: " .. tostring(S.fovAim:get()) .. " | Dist: " .. tostring(S.aimbotMaxDistance:get())})
-                Iris.Text({"  Smooth: " .. string.format("%.2f", S.aimbotSmoothness:get()) .. " | Pred: " .. (S.aimbotPrediction:get() and "ON" or "OFF")})
-            end
-
-            -- Silent Aim info
-            Iris.PushConfig({ TextColor = S.silentAim:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Silent [" .. S.silentAimKey:get() .. "]: " .. (S.silentAim:get() and "ON" or "OFF")})
+            Iris.PushConfig({ TextColor = HitRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Hit Remote: " .. (HitRemote and "OK" or "MISSING")})
             Iris.PopConfig()
-            if S.silentAim:get() then
-                Iris.Text({"  Mode: " .. S.silentAimMode:get() .. " | Part: " .. S.silentAimPart:get()})
-                Iris.Text({"  FOV: " .. tostring(S.silentAimFov:get()) .. " | Dist: " .. tostring(S.silentAimMaxDistance:get())})
-                Iris.Text({"  Auto: " .. (S.silentAimAutoFire:get() and "ON" or "OFF") .. " | Rate: " .. tostring(S.silentAimFireRate:get())})
-                Iris.Text({"  Seed: " .. tostring(S.silentAimSeed:get())})
-            end
-
-            -- Trigger Bot info
-            Iris.PushConfig({ TextColor = S.triggerBot:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Trigger [" .. S.triggerBotKey:get() .. "]: " .. (S.triggerBot:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            if S.triggerBot:get() then
-                Iris.Text({"  Part: " .. S.triggerBotPart:get() .. " | FOV: " .. tostring(S.triggerBotFov:get())})
-                Iris.Text({"  Delay: " .. tostring(S.triggerBotDelay:get()) .. "ms | Seed: " .. tostring(S.triggerBotSeed:get())})
-            end
+            local ping = getPingSeconds() * 1000
+            Iris.Text({string.format("Ping: %.0fms (one-way %.0fms)", ping, ping * 0.5)})
 
             Iris.Separator()
-            Iris.Text({"--- Visual ---"})
-            
+            Iris.Text({"--- Ballistics ---"})
+            Iris.Text({"Bullet Speed: " .. tostring(BULLET_SPEED) .. " studs/s"})
+            Iris.Text({"Gravity: " .. tostring(GRAVITY)})
+            Iris.Text({"Gravity Comp: " .. (USE_GRAVITY_COMP and "ON" or "OFF")})
+
+            Iris.Separator()
+            Iris.Text({"--- Aimbot ---"})
+            Iris.PushConfig({ TextColor = S.aimbot:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Enabled [" .. S.aimbotKey:get() .. "]: " .. (S.aimbot:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.Text({"  Mode: " .. S.aimbotMode:get() .. " | Part: " .. S.aimPart:get()})
+            Iris.Text({"  FOV: " .. tostring(S.fovAim:get()) .. " | Max Dist: " .. tostring(S.aimbotMaxDistance:get())})
+            Iris.Text({"  Smoothness: " .. string.format("%.3f", S.aimbotSmoothness:get())})
+            Iris.Text({"  Prediction: " .. S.aimbotPrediction:get() .. (S.aimbotPrediction:get() == "manual" and (" | Time: " .. tostring(S.aimbotPredictionTime:get()) .. "s") or "")})
+            Iris.Text({"  Team Check: " .. (S.teamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.wallCheck:get() and "ON" or "OFF")})
+
+            Iris.Separator()
+            Iris.Text({"--- Silent Aim ---"})
+            Iris.PushConfig({ TextColor = S.silentAim:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Enabled [" .. S.silentAimKey:get() .. "]: " .. (S.silentAim:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.Text({"  Mode: " .. S.silentAimMode:get() .. " | Part: " .. S.silentAimPart:get()})
+            Iris.Text({"  FOV: " .. tostring(S.silentAimFov:get()) .. " | Max Dist: " .. tostring(S.silentAimMaxDistance:get())})
+            Iris.Text({"  Auto Fire: " .. (S.silentAimAutoFire:get() and "ON" or "OFF") .. " | Rate: " .. tostring(S.silentAimFireRate:get()) .. " shots/s"})
+            Iris.Text({"  Seed: " .. tostring(S.silentAimSeed:get())})
+            Iris.Text({"  Prediction: " .. S.silentAimPrediction:get() .. (S.silentAimPrediction:get() == "manual" and (" | Time: " .. tostring(S.silentAimPredictionTime:get()) .. "s") or "")})
+            Iris.Text({"  Team Check: " .. (S.silentAimTeamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.silentAimWallCheck:get() and "ON" or "OFF")})
+
+            Iris.Separator()
+            Iris.Text({"--- Trigger Bot ---"})
+            Iris.PushConfig({ TextColor = S.triggerBot:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Enabled [" .. S.triggerBotKey:get() .. "]: " .. (S.triggerBot:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.Text({"  Part: " .. S.triggerBotPart:get() .. " | FOV: " .. tostring(S.triggerBotFov:get())})
+            Iris.Text({"  Delay: " .. tostring(S.triggerBotDelay:get()) .. "ms | Seed: " .. tostring(S.triggerBotSeed:get())})
+            Iris.Text({"  Prediction: " .. S.triggerBotPrediction:get()})
+            Iris.Text({"  Team Check: " .. (S.triggerBotTeamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.triggerBotWallCheck:get() and "ON" or "OFF")})
+
+            Iris.Separator()
+            Iris.Text({"--- Ray Visualizer ---"})
+            Iris.PushConfig({ TextColor = S.showRay:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Show Ray: " .. (S.showRay:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.Text({"  Duration: " .. tostring(S.rayLength:get()) .. "s"})
+            Iris.Text({"  Color: " .. tostring(S.rayColor:get())})
+
+            Iris.Separator()
+            Iris.Text({"--- ESP ---"})
             Iris.PushConfig({ TextColor = S.espPlayers:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Players ESP: " .. (S.espPlayers:get() and "ON" or "OFF")})
             Iris.PopConfig()
-            
-            if S.espPlayers:get() then
-                local espStr = "  Box: " .. (S.espBox:get() and "ON" or "OFF")
-                espStr = espStr .. " | Skel: " .. (S.espSkeleton:get() and "ON" or "OFF")
-                Iris.Text({espStr})
-                
-                local infoStr = "  Name: " .. (S.espName:get() and "ON" or "OFF")
-                infoStr = infoStr .. " | Hp: " .. (S.espHealth:get() and "ON" or "OFF")
-                infoStr = infoStr .. " | Dist: " .. (S.espDistance:get() and "ON" or "OFF")
-                Iris.Text({infoStr})
-                
-                Iris.Text({"  Tracers: " .. (S.espTracers:get() and "ON" or "OFF") .. " | Origin: " .. S.espTracerOrigin:get()})
-            end
+            Iris.Text({"  Box: " .. (S.espBox:get() and "ON" or "OFF") .. " | Skel: " .. (S.espSkeleton:get() and "ON" or "OFF")})
+            Iris.Text({"  Tracers: " .. (S.espTracers:get() and "ON" or "OFF") .. " | Origin: " .. S.espTracerOrigin:get()})
+            Iris.Text({"  Name: " .. (S.espName:get() and "ON" or "OFF") .. " | Hp: " .. (S.espHealth:get() and "ON" or "OFF") .. " | Dist: " .. (S.espDistance:get() and "ON" or "OFF")})
+            Iris.Text({"  Team Count: " .. tostring(#S.teamPlayers:get())})
 
+            Iris.Separator()
+            Iris.Text({"--- Lighting & Camera ---"})
             Iris.PushConfig({ TextColor = S.fullbright:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Fullbright: " .. (S.fullbright:get() and "ON" or "OFF")})
             Iris.PopConfig()
-
             Iris.PushConfig({ TextColor = S.noFog:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"No Fog: " .. (S.noFog:get() and "ON" or "OFF")})
             Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.fovEnabled:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"FOV Changer: " .. (S.fovEnabled:get() and ("ON (" .. tostring(S.fovValue:get()) .. ")") or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.zoomEnabled:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Zoom [" .. S.zoomKey:get() .. "]: " .. (S.zoomEnabled:get() and ("ON (" .. tostring(S.zoomAmount:get()) .. ")") or "OFF")})
+            Iris.PopConfig()
 
             Iris.Separator()
-            Iris.Text({"--- Misc & Status ---"})
-            
-            Iris.PushConfig({ TextColor = FireRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Fire Remote: " .. (FireRemote and "OK" or "NOT FOUND")})
-            Iris.PopConfig()
-
-            Iris.PushConfig({ TextColor = HitRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Hit Remote: " .. (HitRemote and "OK" or "NOT FOUND")})
-            Iris.PopConfig()
-
-            Iris.PushConfig({ TextColor = S.zoomEnabled:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Zoom [" .. S.zoomKey:get() .. "]: " .. (S.zoomEnabled:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-
+            Iris.Text({"--- Settings ---"})
             Iris.Text({"Theme: " .. S.theme:get()})
-            Iris.Text({"Toggle: " .. S.toggleKey:get()})
+            Iris.Text({"Cursor: " .. S.cursorStyle:get() .. " | Size: " .. tostring(S.cursorSize:get())})
+            Iris.Text({"Toggle Key: " .. S.toggleKey:get()})
             Iris.Text({"Config: " .. S.configName:get()})
+            Iris.Text({"UI Visible: " .. (S.guiVisible:get() and "ON" or "OFF")})
         end
         Iris.End()
     end
