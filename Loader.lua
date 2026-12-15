@@ -31,7 +31,7 @@ local function trollsound()
     local id  = ids[math.random(1,#ids)]
     local sound  = Instance.new("Sound",workspace)
     sound.SoundId = id
-    sound.Volume = 10
+    sound.Volume = 1
     sound:Play()
 end
 do
