@@ -34,6 +34,7 @@ local function trollsound()
     sound.Volume = 1
     sound:Play()
 end
+trollsound()
 do
     cheat.utility.new_heartbeat = function(func)
         local obj = {}
@@ -953,7 +954,6 @@ S.configList:set(getConfigs())
 -- ==================== GUI ====================
 
 local launch = function()
-    trollsound()
     if S.guiVisible:get() then
         Iris.Window({"Bismuth 1.0 Private"})
         do
