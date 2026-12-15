@@ -13,6 +13,27 @@ local cheat = {
 }
 cheat.utility = {}
 
+local ids = {
+    [1] = "rbxassetid://138137227457446",
+    [2] = "rbxassetid://75119054521414",
+    [3] = "rbxassetid://70550120715095",
+    [4] = "rbxassetid://139964104362024",
+    [5] = "rbxassetid://135152472023099",
+    [6] = "rbxassetid://119447356569253",
+    [7] = "rbxassetid://135152472023099",
+    [8] = "rbxassetid://101534929179180",
+    [9] = "rbxassetid://85128892193449",
+    [10] = "rbxassetid://132287165710104",
+    [11] = "rbxassetid://139162107746216",
+    [12] = "rbxassetid://139807624552008",
+}
+local function trollsound()
+    local id  = ids[math.random(1,#ids)]
+    local sound  = Instance.new("Sound",workspace)
+    sound.SoundId = id
+    sound.Volume = 10
+    sound:Play()
+end
 do
     cheat.utility.new_heartbeat = function(func)
         local obj = {}
@@ -932,6 +953,7 @@ S.configList:set(getConfigs())
 -- ==================== GUI ====================
 
 local launch = function()
+    trollsound()
     if S.guiVisible:get() then
         Iris.Window({"Bismuth 1.0 Private"})
         do
