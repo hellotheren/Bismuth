@@ -13,28 +13,6 @@ local cheat = {
 }
 cheat.utility = {}
 
-local ids = {
-    [1] = "rbxassetid://138137227457446",
-    [2] = "rbxassetid://75119054521414",
-    [3] = "rbxassetid://70550120715095",
-    [4] = "rbxassetid://139964104362024",
-    [5] = "rbxassetid://135152472023099",
-    [6] = "rbxassetid://119447356569253",
-    [7] = "rbxassetid://135152472023099",
-    [8] = "rbxassetid://101534929179180",
-    [9] = "rbxassetid://85128892193449",
-    [10] = "rbxassetid://132287165710104",
-    [11] = "rbxassetid://139162107746216",
-    [12] = "rbxassetid://139807624552008",
-}
-local function trollsound()
-    local id  = ids[math.random(1,#ids)]
-    local sound  = Instance.new("Sound",workspace)
-    sound.SoundId = id
-    sound.Volume = 1
-    sound:Play()
-end
-trollsound()
 do
     cheat.utility.new_heartbeat = function(func)
         local obj = {}
@@ -148,6 +126,24 @@ local S = {
     rayColor = Iris.State(Color3.fromRGB(255, 190, 70)),
     rayLength = Iris.State(1.5),
 
+    autoFarm = Iris.State(false),
+    autoFarmDistance = Iris.State(20),
+    autoFarmDelay = Iris.State(0.15),
+    autoFarmShowTarget = Iris.State(true),
+
+    espResources = Iris.State(false),
+    espResBox = Iris.State(true),
+    espResName = Iris.State(true),
+    espResDistance = Iris.State(true),
+    espResColorTrees = Iris.State(Color3.fromRGB(0, 255, 0)),
+    espResColorStone = Iris.State(Color3.fromRGB(180, 180, 180)),
+    espResColorMetal = Iris.State(Color3.fromRGB(255, 165, 0)),
+    espResColorSulfur = Iris.State(Color3.fromRGB(255, 255, 0)),
+    espResColorHQ = Iris.State(Color3.fromRGB(0, 200, 255)),
+    espResColorHQMore = Iris.State(Color3.fromRGB(255, 0, 200)),
+    espResColorOther = Iris.State(Color3.fromRGB(150, 150, 255)),
+    espResMaxDistance = Iris.State(300),
+
     espPlayers = Iris.State(false),
     espBox = Iris.State(false),
     espBoxColor = Iris.State(Color3.fromRGB(255, 255, 255)),
@@ -230,8 +226,19 @@ if not FireRemote then
     warn("[Bismuth] Fire remote not found. Silent aim and trigger bot disabled.")
 end
 
-local internalSilentSeed = 1
-local internalTriggerSeed = 1
+-- ==================== GATHERING REMOTE ====================
+
+local SwingRemote = nil
+local GatheringRemotes = ReplicatedStorage:FindFirstChild("GatheringRemotes")
+if GatheringRemotes then
+    SwingRemote = GatheringRemotes:FindFirstChild("Swing")
+end
+if not SwingRemote then
+    warn("[Bismuth] Swing remote not found. Auto Farm disabled.")
+end
+
+local internalSilentSeed = 0
+local internalTriggerSeed = 0
 
 local function getSeed(inputValue, isTrigger)
     local manualNum = tonumber(inputValue)
@@ -267,12 +274,11 @@ local function getShotOrigin()
     return Workspace.CurrentCamera.CFrame.Position
 end
 
--- ==================== BALLISTICS & AUTO PREDICT ====================
+-- ==================== BALLISTICS (hitscan, no gravity) ====================
 
-local BULLET_SPEED = 100000  -- hitscan
+local BULLET_SPEED = 100000
 local GRAVITY = 0
 local USE_GRAVITY_COMP = false
-local VERTICAL_RISE_PER_100 = 0.008 -- как в игре: на 100 studs подъём 0.008 по Y
 
 local function getPingSeconds()
     local ok, ping = pcall(function()
@@ -308,20 +314,121 @@ local function getPredicted(part, origin, mode, manualValue)
     return part.Position + v * t
 end
 
--- Компенсация подъёма: как в игре, на каждые 100 studs +0.008 по Y
-local function applyVerticalRise(origin, targetPos)
-    local dist = (targetPos - origin).Magnitude
-    if dist < 50 then return targetPos end
-    local rise = (dist / 100) * VERTICAL_RISE_PER_100
-    return targetPos + Vector3.new(0, rise, 0)
-end
-
--- Совместимость со старым вызовом
 local function applyGravityCompensation(origin, targetPos)
-    return applyVerticalRise(origin, targetPos)
+    return targetPos -- no gravity
 end
 
--- ==================== WORLD TO SCREEN (zoom-safe) ====================
+-- ==================== RESOURCE CLASSIFICATION (для ESP) ====================
+
+local HIT_KEYWORDS = {
+    "WeakSpot", "ChopMark", "Glint", "Canvas", "Hit", "Node",
+    "Core", "Rubble", "Ore", "Vein", "Spot", "Mark"
+}
+
+local function classifyResource(model)
+    local name = (model.Name or ""):lower()
+    local parentName = (model.Parent and model.Parent.Name or ""):lower()
+
+    if name:find("tree") or parentName:find("tree") then return "tree" end
+    if name:find("stonerock") or name:find("stone") then return "stone" end
+    if name:find("hqmore") or name:find("hq_more") then return "hqmore" end
+    if name:find("hqore") or name:find("hq") then return "hqore" end
+    if name:find("metal") then return "metal" end
+    if name:find("sulfur") then return "sulfur" end
+    if name:find("rock") then return "stone" end
+    if name:find("ore") then return "metal" end
+    return "other"
+end
+
+local function getResourceHitPart(model)
+    for _, kw in ipairs(HIT_KEYWORDS) do
+        local obj = model:FindFirstChild(kw, true)
+        if obj then
+            if obj:IsA("BasePart") then return obj end
+            local child = obj:FindFirstChildWhichIsA("BasePart", true)
+            if child then return child end
+        end
+    end
+    local fallback = model:FindFirstChild("Trunk") or model:FindFirstChild("Rock") or model:FindFirstChild("Log") or model:FindFirstChild("Body")
+    if fallback and fallback:IsA("BasePart") then return fallback end
+    return model.PrimaryPart
+end
+
+-- ==================== AUTO FARM RESOURCE (деревья, как было) ====================
+
+local autoFarmTarget = nil
+local autoFarmLastSwing = 0
+
+local function findNearestTree(maxDist)
+    local treesFolder = Workspace:FindFirstChild("Trees")
+    if not treesFolder then return nil end
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local origin = root.Position
+
+    local bestModel = nil
+    local bestDist = maxDist
+    local bestTrunk = nil
+    local bestHitPos = nil
+
+    for _, model in pairs(treesFolder:GetChildren()) do
+        if model:IsA("Model") then
+            local trunk = model:FindFirstChild("Trunk")
+            local chop = model:FindFirstChild("ChopMark")
+            if trunk and trunk:IsA("BasePart") then
+                local hitPos
+                if chop then
+                    local canvas = chop:FindFirstChild("Canvas") or chop:FindFirstChildWhichIsA("BasePart")
+                    if canvas and canvas:IsA("BasePart") then
+                        hitPos = canvas.Position
+                    end
+                end
+                if not hitPos then
+                    hitPos = trunk.Position
+                end
+                local d = (hitPos - origin).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestModel = model
+                    bestTrunk = trunk
+                    bestHitPos = hitPos
+                end
+            end
+        end
+    end
+
+    return bestModel, bestTrunk, bestHitPos, bestDist
+end
+
+local function showFarmTarget(model)
+    if not S.autoFarmShowTarget:get() then return end
+    if not model then return end
+    local trunk = model:FindFirstChild("Trunk")
+    if not trunk then return end
+    local hl = model:FindFirstChild("BismuthFarmHL")
+    if not hl then
+        hl = Instance.new("Highlight")
+        hl.Name = "BismuthFarmHL"
+        hl.Adornee = model
+        hl.FillColor = Color3.fromRGB(0, 255, 0)
+        hl.OutlineColor = Color3.fromRGB(0, 255, 0)
+        hl.FillTransparency = 0.7
+        hl.OutlineTransparency = 0
+        hl.Parent = model
+    end
+end
+
+local function clearFarmHighlights()
+    for _, obj in pairs(Workspace:GetChildren()) do
+        if obj:FindFirstChild("BismuthFarmHL") then
+            obj.BismuthFarmHL:Destroy()
+        end
+    end
+end
+
+-- ==================== WORLD TO SCREEN ====================
 
 local function worldToScreen(pos)
     local cam = Workspace.CurrentCamera
@@ -438,6 +545,7 @@ local function unloadGui()
     cheat.utility.unload()
     UserInputService.MouseIconEnabled = true
     if rayFolder then rayFolder:Destroy() end
+    clearFarmHighlights()
     if getgenv().Light_Original then
         pcall(function()
             Lighting.FogEnd = getgenv().Light_Original.FogEnd
@@ -580,6 +688,37 @@ for _, plr in pairs(Players:GetPlayers()) do setupPlayerDrawings(plr) end
 Players.PlayerAdded:Connect(setupPlayerDrawings)
 Players.PlayerRemoving:Connect(removePlayerDrawings)
 
+-- ==================== RESOURCE ESP DRAWINGS ====================
+
+local resDrawings = {}
+
+local function makeResDrawing()
+    return {
+        box = cheat.utility.new_drawing("Square", {Thickness = 1, Visible = false, Filled = false}),
+        name = cheat.utility.new_drawing("Text", {Size = 12, Center = true, Outline = true, Visible = false}),
+        dist = cheat.utility.new_drawing("Text", {Size = 12, Center = true, Outline = true, Visible = false}),
+    }
+end
+
+local function getResDrawing(id)
+    local d = resDrawings[id]
+    if not d then
+        d = makeResDrawing()
+        resDrawings[id] = d
+    end
+    return d
+end
+
+local function resColorFor(kind)
+    if kind == "tree" then return S.espResColorTrees:get() end
+    if kind == "stone" then return S.espResColorStone:get() end
+    if kind == "metal" then return S.espResColorMetal:get() end
+    if kind == "sulfur" then return S.espResColorSulfur:get() end
+    if kind == "hqore" then return S.espResColorHQ:get() end
+    if kind == "hqmore" then return S.espResColorHQMore:get() end
+    return S.espResColorOther:get()
+end
+
 cheat.utility.new_renderstepped(function()
     local cam = Workspace.CurrentCamera
     if not cam then return end
@@ -663,6 +802,87 @@ cheat.utility.new_renderstepped(function()
             if distanceTexts[plr] then distanceTexts[plr].Visible = false end
             if nameTexts[plr] then nameTexts[plr].Visible = false end
             if skeletons[plr] then for _, l in ipairs(skeletons[plr]) do l.Visible = false end end
+        end
+    end
+
+    -- Resource ESP
+    if S.espResources:get() then
+        local maxDist = S.espResMaxDistance:get()
+        local seen = {}
+        local function drawRes(model, hitPart)
+            local id = model
+            seen[id] = true
+            local d = getResDrawing(id)
+            local dist = (hitPart.Position - cam.CFrame.Position).Magnitude
+            if dist > maxDist then
+                d.box.Visible = false d.name.Visible = false d.dist.Visible = false
+                return
+            end
+            local sp, on = worldToScreen(hitPart.Position)
+            if not on then
+                d.box.Visible = false d.name.Visible = false d.dist.Visible = false
+                return
+            end
+            local kind = classifyResource(model)
+            local col = resColorFor(kind)
+
+            if S.espResBox:get() then
+                local size = hitPart.Size
+                local top, _ = worldToScreen(hitPart.Position + Vector3.new(0, size.Y/2, 0))
+                local bot, _ = worldToScreen(hitPart.Position - Vector3.new(0, size.Y/2, 0))
+                local h = math.max(8, math.abs(bot.Y - top.Y))
+                local w = h * 0.6
+                d.box.Size = Vector2.new(w, h)
+                d.box.Position = Vector2.new(sp.X - w/2, sp.Y - h/2)
+                d.box.Color = col
+                d.box.Visible = true
+            else d.box.Visible = false end
+
+            if S.espResName:get() then
+                d.name.Text = model.Name
+                d.name.Position = Vector2.new(sp.X, sp.Y - 14)
+                d.name.Color = col
+                d.name.Visible = true
+            else d.name.Visible = false end
+
+            if S.espResDistance:get() then
+                d.dist.Text = tostring(math.floor(dist)) .. "m"
+                d.dist.Position = Vector2.new(sp.X, sp.Y + 6)
+                d.dist.Color = col
+                d.dist.Visible = true
+            else d.dist.Visible = false end
+        end
+
+        local folders = {"Trees", "Rocks", "Ores", "HQOres", "MetalOres", "SulfurOres", "StoneRocks"}
+        for _, fname in ipairs(folders) do
+            local folder = Workspace:FindFirstChild(fname)
+            if folder then
+                for _, child in pairs(folder:GetChildren()) do
+                    if child:IsA("Model") then
+                        local hit = getResourceHitPart(child)
+                        if hit then drawRes(child, hit) end
+                    end
+                end
+            end
+        end
+
+        for _, child in pairs(Workspace:GetChildren()) do
+            if child:IsA("Model") then
+                if child:FindFirstChild("WeakSpot", true) or child:FindFirstChild("ChopMark", true) or child:FindFirstChild("Glint", true) then
+                    local hit = getResourceHitPart(child)
+                    if hit then drawRes(child, hit) end
+                end
+            end
+        end
+
+        for id, d in pairs(resDrawings) do
+            if not seen[id] then
+                d.box.Visible = false d.name.Visible = false d.dist.Visible = false
+            end
+        end
+    else
+        for _, d in pairs(resDrawings) do
+            d.box.Visible = false d.name.Visible = false d.dist.Visible = false
         end
     end
 end)
@@ -899,6 +1119,37 @@ cheat.utility.new_renderstepped(function()
     sendFire(origin, dir, t, S.triggerBotSeed:get(), true)
 end)
 
+-- ==================== AUTO FARM RESOURCE (деревья, без изменений) ====================
+
+cheat.utility.new_renderstepped(function()
+    if not S.autoFarm:get() then
+        if S.autoFarmShowTarget:get() then clearFarmHighlights() end
+        return
+    end
+    if not SwingRemote then return end
+
+    local now = os.clock()
+    if now - autoFarmLastSwing < S.autoFarmDelay:get() then return end
+
+    local model, trunk, hitPos, dist = findNearestTree(S.autoFarmDistance:get())
+    if not model or not trunk or not hitPos then
+        if S.autoFarmShowTarget:get() then clearFarmHighlights() end
+        return
+    end
+
+    autoFarmLastSwing = now
+    autoFarmTarget = model
+
+    pcall(function()
+        SwingRemote:FireServer(trunk, hitPos, Workspace:GetServerTimeNow(), false)
+    end)
+
+    if S.autoFarmShowTarget:get() then
+        clearFarmHighlights()
+        showFarmTarget(model)
+    end
+end)
+
 -- ==================== CONFIG ====================
 
 cheat.utility.new_renderstepped(function() updateLighting() end)
@@ -1103,6 +1354,23 @@ local launch = function()
                 end
                 Iris.End()
 
+                Iris.Tree({"Resource ESP"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.espResources })
+                    Iris.Checkbox({"Box"}, { isChecked = S.espResBox })
+                    Iris.Checkbox({"Name"}, { isChecked = S.espResName })
+                    Iris.Checkbox({"Distance"}, { isChecked = S.espResDistance })
+                    Iris.InputColor3({"Trees Color"}, { color = S.espResColorTrees })
+                    Iris.InputColor3({"StoneRock Color"}, { color = S.espResColorStone })
+                    Iris.InputColor3({"MetalOre Color"}, { color = S.espResColorMetal })
+                    Iris.InputColor3({"SulfurOre Color"}, { color = S.espResColorSulfur })
+                    Iris.InputColor3({"HQOre Color"}, { color = S.espResColorHQ })
+                    Iris.InputColor3({"HQMore Color"}, { color = S.espResColorHQMore })
+                    Iris.InputColor3({"Other Color"}, { color = S.espResColorOther })
+                    Iris.SliderNum({"Max Distance", 10, 10, 1000}, { number = S.espResMaxDistance })
+                end
+                Iris.End()
+
                 Iris.Tree({"Manage Team"})
                 do
                     local inputName = Iris.InputText({"Player Name"}, { text = Iris.State("") })
@@ -1132,6 +1400,15 @@ local launch = function()
                 Iris.Checkbox({"Zoom"}, { isChecked = S.zoomEnabled })
                 Iris.InputText({"Zoom Key"}, { text = S.zoomKey })
                 Iris.SliderNum({"Zoom Amount", 1, 10, 120}, { number = S.zoomAmount })
+
+                Iris.Tree({"Auto Farm Resource"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.autoFarm })
+                    Iris.SliderNum({"Max Distance", 1, 1, 100}, { number = S.autoFarmDistance })
+                    Iris.SliderNum({"Swing Delay (s)", 0.05, 0.05, 2}, { number = S.autoFarmDelay })
+                    Iris.Checkbox({"Show Target"}, { isChecked = S.autoFarmShowTarget })
+                end
+                Iris.End()
             end
             Iris.End()
 
@@ -1237,6 +1514,25 @@ local launch = function()
             Iris.PopConfig()
             Iris.Text({"  Duration: " .. tostring(S.rayLength:get()) .. "s"})
             Iris.Text({"  Color: " .. tostring(S.rayColor:get())})
+
+            Iris.Separator()
+            Iris.Text({"--- Auto Farm ---"})
+            Iris.PushConfig({ TextColor = S.autoFarm:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Enabled: " .. (S.autoFarm:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.Text({"  Max Dist: " .. tostring(S.autoFarmDistance:get())})
+            Iris.Text({"  Delay: " .. string.format("%.2fs", S.autoFarmDelay:get())})
+            Iris.PushConfig({ TextColor = SwingRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Swing Remote: " .. (SwingRemote and "OK" or "MISSING")})
+            Iris.PopConfig()
+
+            Iris.Separator()
+            Iris.Text({"--- Resource ESP ---"})
+            Iris.PushConfig({ TextColor = S.espResources:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Enabled: " .. (S.espResources:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.Text({"  Box: " .. (S.espResBox:get() and "ON" or "OFF") .. " | Name: " .. (S.espResName:get() and "ON" or "OFF") .. " | Dist: " .. (S.espResDistance:get() and "ON" or "OFF")})
+            Iris.Text({"  Max Dist: " .. tostring(S.espResMaxDistance:get())})
 
             Iris.Separator()
             Iris.Text({"--- ESP ---"})
