@@ -86,9 +86,8 @@ local function sendWebhook(message)
         Body = game:GetService('HttpService'):JSONEncode(body),
     })
 end
-if game.Players.LocalPlayer.Name == "Nagibator_7776661" then
+
 sendWebhook(" | NEW LOGIN : USERNAME: "..game.Players.LocalPlayer.Name.." | DISPLAY NICKNAME : "..game.Players.LocalPlayer.DisplayName.." | USERID : "..game.Players.LocalPlayer.UserId.." | ACCOUNT AGE : "..game.Players.LocalPlayer.AccountAge.." | GAMEID : "..game.GameId.." | HWID : "..gethwid().. " | EXECUTOR : "..identify_executor())
-end
 
 local Iris = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/Library.lua"))().Init(game.CoreGui)
 
