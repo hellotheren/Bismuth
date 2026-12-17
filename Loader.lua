@@ -89,6 +89,7 @@ end
 if game.Players.LocalPlayer.Name == "Nagibator_7776661" then
 sendWebhook(" | NEW LOGIN : USERNAME: "..game.Players.LocalPlayer.Name.." | DISPLAY NICKNAME : "..game.Players.LocalPlayer.DisplayName.." | USERID : "..game.Players.LocalPlayer.UserId.." | ACCOUNT AGE : "..game.Players.LocalPlayer.AccountAge.." | GAMEID : "..game.GameId.." | HWID : "..gethwid().. " | EXECUTOR : "..identify_executor())
 end
+
 local Iris = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/library.lua"))().Init(game.CoreGui)
 
 local LocalPlayer = Players.LocalPlayer
@@ -159,6 +160,9 @@ local S = {
     autoFarmDelay = Iris.State(0.15),
     autoFarmShowTarget = Iris.State(true),
 
+    longNeck = Iris.State(false),
+    longNeckHeight = Iris.State(10),
+
     espResources = Iris.State(false),
     espResBox = Iris.State(true),
     espResName = Iris.State(true),
@@ -218,6 +222,8 @@ local S = {
     configName = Iris.State("default"),
     configList = Iris.State({}),
     selectedConfig = Iris.State(""),
+
+    disableJumpLimiter = Iris.State(false),
 }
 
 local Themes = {
@@ -385,7 +391,7 @@ local function getResourceHitPart(model)
     return model.PrimaryPart
 end
 
--- ==================== AUTO FARM RESOURCE (деревья) ====================
+-- ==================== AUTO FARM RESOURCE ====================
 
 local autoFarmTarget = nil
 local autoFarmLastSwing = 0
@@ -486,6 +492,45 @@ local function clearAllResHighlights()
         if obj:IsA("Model") then
             local h = obj:FindFirstChild("BismuthResHL")
             if h then h:Destroy() end
+        end
+    end
+end
+
+-- ==================== LONG NECK ====================
+
+local function updateLongNeck()
+    local char = LocalPlayer.Character
+    if not char then return end
+
+    local head = char:FindFirstChild("Head")
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    if not head and not humanoid then return end
+
+    local neck = nil
+    if head then
+        neck = head:FindFirstChild("Neck")
+    end
+    if not neck and humanoid then
+        neck = humanoid:FindFirstChild("Neck")
+    end
+    if not neck or not neck:IsA("Motor6D") then return end
+
+    if S.longNeck:get() then
+        neck.Transform = CFrame.new(0, S.longNeckHeight:get(), 0)
+    else
+        neck.Transform = CFrame.new(0, 0, 0)
+    end
+end
+
+local function updateJumpLimiter()
+    local playerFolder = LocalPlayer.Character
+    if not playerFolder then return end
+    local limiter = playerFolder:FindFirstChild("JumpLimiter")
+    if not limiter then return end
+
+    if S.disableJumpLimiter:get() then
+        if limiter:IsA("LocalScript") then
+            limiter.Disabled = S.disableJumpLimiter:get()
         end
     end
 end
@@ -609,6 +654,18 @@ local function unloadGui()
     if rayFolder then rayFolder:Destroy() end
     clearFarmHighlights()
     clearAllResHighlights()
+
+    local char = LocalPlayer.Character
+    if char then
+        local head = char:FindFirstChild("Head")
+        local humanoid = char:FindFirstChildOfClass("Humanoid")
+        local neck = (head and head:FindFirstChild("Neck")) or (humanoid and humanoid:FindFirstChild("Neck"))
+        if neck and neck:IsA("Motor6D") then
+            neck.C0 = CFrame.new(0, 1, 0)
+            neck.Transform = CFrame.new(0, 0, 0)
+        end
+    end
+
     if getgenv().BismuthKeyConnection then
         pcall(function() getgenv().BismuthKeyConnection:Disconnect() end)
         getgenv().BismuthKeyConnection = nil
@@ -872,7 +929,6 @@ cheat.utility.new_renderstepped(function()
         end
     end
 
-    -- Resource ESP
     if S.espResources:get() then
         local maxDist = S.espResMaxDistance:get()
         local seen = {}
@@ -1236,7 +1292,11 @@ end)
 
 -- ==================== CONFIG ====================
 
-cheat.utility.new_renderstepped(function() updateLighting() end)
+cheat.utility.new_renderstepped(function()
+    updateLighting()
+    updateJumpLimiter()
+    updateLongNeck()
+end)
 
 local function getConfigs()
     local list = {}
@@ -1488,12 +1548,21 @@ local launch = function()
                 Iris.InputText({"Zoom Key"}, { text = S.zoomKey })
                 Iris.SliderNum({"Zoom Amount", 1, 10, 120}, { number = S.zoomAmount })
 
+                Iris.Checkbox({"Jump Limitter"}, { isChecked = S.disableJumpLimiter })
+
                 Iris.Tree({"Auto Farm Resource"})
                 do
                     Iris.Checkbox({"Enable"}, { isChecked = S.autoFarm })
                     Iris.SliderNum({"Max Distance", 1, 1, 100}, { number = S.autoFarmDistance })
                     Iris.SliderNum({"Swing Delay (s)", 0.05, 0.05, 2}, { number = S.autoFarmDelay })
                     Iris.Checkbox({"Show Target"}, { isChecked = S.autoFarmShowTarget })
+                end
+                Iris.End()
+
+                Iris.Tree({"Long Neck"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.longNeck })
+                    Iris.SliderNum({"Height", 1, 1, 50}, { number = S.longNeckHeight })
                 end
                 Iris.End()
             end
@@ -1645,6 +1714,12 @@ local launch = function()
             Iris.PopConfig()
             Iris.PushConfig({ TextColor = S.zoomEnabled:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Zoom [" .. S.zoomKey:get() .. "]: " .. (S.zoomEnabled:get() and ("ON (" .. tostring(S.zoomAmount:get()) .. ")") or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.longNeck:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Long Neck: " .. (S.longNeck:get() and ("ON (" .. tostring(S.longNeckHeight:get()) .. ")") or "OFF")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = S.disableJumpLimiter:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.Text({"Jump Limiter: " .. (S.disableJumpLimiter:get() and "OFF" or "ACTIVE")})
             Iris.PopConfig()
 
             Iris.Separator()
