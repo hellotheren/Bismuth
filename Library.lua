@@ -3530,8 +3530,19 @@ return function(Iris, widgets)
 
             widgets.applyInteractionHighlights(CheckboxButton, Box, thisWidget.ButtonColors)
 
+            thisWidget._syncCheckVisual = function()
+                if thisWidget.state.isChecked.value then
+                    Check.TextTransparency = 0
+                    Check.Visible = true
+                else
+                    Check.TextTransparency = 1
+                    Check.Visible = false
+                end
+            end
+
             CheckboxButton.MouseButton1Click:Connect(function()
                 thisWidget.state.isChecked:set(not thisWidget.state.isChecked.value)
+                thisWidget._syncCheckVisual()
             end)
 
             return Checkbox
@@ -3547,19 +3558,17 @@ return function(Iris, widgets)
             if thisWidget.state.isChecked == nil then
                 thisWidget.state.isChecked = Iris._widgetState(thisWidget, "isChecked", false)
             end
+            if thisWidget._syncCheckVisual then
+                thisWidget._syncCheckVisual()
+            end
         end,
         UpdateState = function(thisWidget)
-            local CheckboxButton = thisWidget.Instance.CheckboxButton
-            local Box = CheckboxButton.Box
-            local Check = Box.Check
-
+            if thisWidget._syncCheckVisual then
+                thisWidget._syncCheckVisual()
+            end
             if thisWidget.state.isChecked.value then
-                Check.TextTransparency = 0
-                Check.Visible = true
                 thisWidget.lastCheckedTick = Iris._cycleTick + 1
             else
-                Check.TextTransparency = 1
-                Check.Visible = false
                 thisWidget.lastUncheckedTick = Iris._cycleTick + 1
             end
         end
