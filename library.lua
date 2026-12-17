@@ -6166,108 +6166,133 @@ return function(Iris, widgets)
     }))
 end
 end)
-__bundle_register("widgets/Root", function(require, _LOADED, __bundle_register, __bundle_modules)
+__bundle_register("widgets/Checkbox", function(require, _LOADED, __bundle_register, __bundle_modules)
 return function(Iris, widgets)
-    local NumNonWindowChildren = 0
-    Iris.WidgetConstructor("Root", {
-        hasState = false,
-        hasChildren = true,
+    Iris.WidgetConstructor("Checkbox", {
+        hasState = true,
+        hasChildren = false,
         Args = {
-
+            ["Text"] = 1,
         },
         Events = {
-        
+            ["checked"] = {
+                ["Init"] = function(thisWidget) end,
+                ["Get"] = function(thisWidget)
+                    return thisWidget.lastCheckedTick == Iris._cycleTick
+                end
+            },
+            ["unchecked"] = {
+                ["Init"] = function(thisWidget) end,
+                ["Get"] = function(thisWidget)
+                    return thisWidget.lastUncheckedTick == Iris._cycleTick
+                end
+            },
+            ["hovered"] = widgets.EVENTS.hover(function(thisWidget)
+                return thisWidget.Instance
+            end)
         },
         Generate = function(thisWidget)
-            local Root = Instance.new("Folder")
-            Root.Name = "Iris_Root"
+            local Checkbox = Instance.new("Frame")
+            Checkbox.Name = "Iris_Checkbox"
+            Checkbox.Size = UDim2.new(Iris._config.ContentWidth, UDim.new(0, Iris._config.TextSize + Iris._config.FramePadding.Y * 2))
+            Checkbox.BackgroundTransparency = 1
+            Checkbox.BorderSizePixel = 0
+            Checkbox.ZIndex = thisWidget.ZIndex
+            Checkbox.LayoutOrder = thisWidget.ZIndex
+            Checkbox.AutomaticSize = Enum.AutomaticSize.None
 
-            local PseudoWindowScreenGui
-            if Iris._config.UseScreenGUIs then
-                PseudoWindowScreenGui = Instance.new("ScreenGui")
-                PseudoWindowScreenGui.ResetOnSpawn = false
-                PseudoWindowScreenGui.DisplayOrder = Iris._config.DisplayOrderOffset
-            else
-                PseudoWindowScreenGui = Instance.new("Folder")
-            end
-            PseudoWindowScreenGui.Name = "PseudoWindowScreenGui"
-            PseudoWindowScreenGui.Parent = Root
+            local CheckboxButton = Instance.new("TextButton")
+            CheckboxButton.Name = "CheckboxButton"
+            CheckboxButton.Size = UDim2.fromScale(1, 1)
+            CheckboxButton.BackgroundTransparency = 1
+            CheckboxButton.BorderSizePixel = 0
+            CheckboxButton.Text = ""
+            CheckboxButton.AutoButtonColor = false
+            CheckboxButton.ZIndex = thisWidget.ZIndex + 1
+            CheckboxButton.LayoutOrder = thisWidget.ZIndex + 1
+            CheckboxButton.Parent = Checkbox
 
-            local PopupScreenGui
-            if Iris._config.UseScreenGUIs then
-                PopupScreenGui = Instance.new("ScreenGui")
-                PopupScreenGui.ResetOnSpawn = false
-                PopupScreenGui.DisplayOrder = Iris._config.DisplayOrderOffset + 1024 -- room for 1024 regular windows before overlap
+            local BoxSize = Iris._config.TextSize
+            local Box = Instance.new("Frame")
+            Box.Name = "Box"
+            Box.Size = UDim2.fromOffset(BoxSize, BoxSize)
+            Box.Position = UDim2.new(0, 0, 0.5, 0)
+            Box.AnchorPoint = Vector2.new(0, 0.5)
+            Box.BackgroundColor3 = Iris._config.FrameBgColor
+            Box.BackgroundTransparency = Iris._config.FrameBgTransparency
+            Box.BorderSizePixel = 0
+            Box.ZIndex = thisWidget.ZIndex + 2
+            Box.LayoutOrder = thisWidget.ZIndex + 2
+            Box.Parent = CheckboxButton
 
-                local TooltipContainer = Instance.new("Frame")
-                TooltipContainer.Name = "TooltipContainer"
-                TooltipContainer.AutomaticSize = Enum.AutomaticSize.XY
-                TooltipContainer.Size = UDim2.fromOffset(0, 0)
-                TooltipContainer.BackgroundTransparency = 1
-                TooltipContainer.BorderSizePixel = 0
+            widgets.applyFrameStyle(Box, true, true)
+            widgets.UICorner(Box, Iris._config.FrameRounding)
 
-                widgets.UIListLayout(TooltipContainer, Enum.FillDirection.Vertical, UDim.new(0, Iris._config.FrameBorderSize))
+            local Check = Instance.new("ImageLabel")
+            Check.Name = "Check"
+            Check.Size = UDim2.fromScale(1, 1)
+            Check.BackgroundTransparency = 1
+            Check.BorderSizePixel = 0
+            Check.Image = widgets.ICONS.CHECK_MARK
+            Check.ImageColor3 = Iris._config.TextColor
+            Check.ImageTransparency = 1
+            Check.ZIndex = thisWidget.ZIndex + 3
+            Check.LayoutOrder = thisWidget.ZIndex + 3
+            Check.Parent = Box
 
-                TooltipContainer.Parent = PopupScreenGui
-            else
-                PopupScreenGui = Instance.new("Folder")
-            end
-            PopupScreenGui.Name = "PopupScreenGui"
-            PopupScreenGui.Parent = Root
-            
-            local PseudoWindow = Instance.new("Frame")
-            PseudoWindow.Name = "PseudoWindow"
-            PseudoWindow.Size = UDim2.new(0, 0, 0, 0)
-            PseudoWindow.Position = UDim2.fromOffset(0, 22)
-            PseudoWindow.BorderSizePixel = Iris._config.WindowBorderSize
-            PseudoWindow.BorderColor3 = Iris._config.BorderColor
-            PseudoWindow.BackgroundTransparency = Iris._config.WindowBgTransparency
-            PseudoWindow.BackgroundColor3 = Iris._config.WindowBgColor
-            PseudoWindow.AutomaticSize = Enum.AutomaticSize.XY
+            local TextLabel = Instance.new("TextLabel")
+            TextLabel.Name = "TextLabel"
+            TextLabel.Size = UDim2.new(1, -(BoxSize + Iris._config.ItemInnerSpacing.X), 1, 0)
+            TextLabel.Position = UDim2.fromOffset(BoxSize + Iris._config.ItemInnerSpacing.X, 0)
+            TextLabel.BackgroundTransparency = 1
+            TextLabel.BorderSizePixel = 0
+            TextLabel.ZIndex = thisWidget.ZIndex + 2
+            TextLabel.LayoutOrder = thisWidget.ZIndex + 2
+            widgets.applyTextStyle(TextLabel)
+            TextLabel.Parent = CheckboxButton
 
-            PseudoWindow.Selectable = false
-            PseudoWindow.SelectionGroup = true
-            PseudoWindow.SelectionBehaviorUp = Enum.SelectionBehavior.Stop
-            PseudoWindow.SelectionBehaviorDown = Enum.SelectionBehavior.Stop
-            PseudoWindow.SelectionBehaviorLeft = Enum.SelectionBehavior.Stop
-            PseudoWindow.SelectionBehaviorRight = Enum.SelectionBehavior.Stop
+            thisWidget.ButtonColors = {
+                ButtonColor = Iris._config.FrameBgColor,
+                ButtonTransparency = Iris._config.FrameBgTransparency,
+                ButtonHoveredColor = Iris._config.FrameBgHoveredColor,
+                ButtonHoveredTransparency = Iris._config.FrameBgHoveredTransparency,
+                ButtonActiveColor = Iris._config.FrameBgActiveColor,
+                ButtonActiveTransparency = Iris._config.FrameBgActiveTransparency,
+            }
 
-            PseudoWindow.Visible = false
-            widgets.UIPadding(PseudoWindow, Iris._config.WindowPadding)
+            widgets.applyInteractionHighlights(CheckboxButton, Box, thisWidget.ButtonColors)
 
-            widgets.UIListLayout(PseudoWindow, Enum.FillDirection.Vertical, UDim.new(0, Iris._config.ItemSpacing.Y))
+            CheckboxButton.MouseButton1Click:Connect(function()
+                thisWidget.state.isChecked:set(not thisWidget.state.isChecked.value)
+            end)
 
-            PseudoWindow.Parent = PseudoWindowScreenGui
-            
-            return Root
+            return Checkbox
         end,
         Update = function(thisWidget)
-            if NumNonWindowChildren > 0 then
-                thisWidget.Instance.PseudoWindowScreenGui.PseudoWindow.Visible = true
-            end
+            thisWidget.Instance.CheckboxButton.TextLabel.Text = thisWidget.arguments.Text or "Checkbox"
         end,
         Discard = function(thisWidget)
-            NumNonWindowChildren = 0
             thisWidget.Instance:Destroy()
+            widgets.discardState(thisWidget)
         end,
-        ChildAdded = function(thisWidget, childWidget)
-            if childWidget.type == "Window" then
-                return thisWidget.Instance
-            elseif childWidget.type == "Tooltip" then
-                return thisWidget.Instance.PopupScreenGui.TooltipContainer
-            else
-                NumNonWindowChildren = NumNonWindowChildren + 1
-                thisWidget.Instance.PseudoWindowScreenGui.PseudoWindow.Visible = true
-
-                return thisWidget.Instance.PseudoWindowScreenGui.PseudoWindow
+        GenerateState = function(thisWidget)
+            if thisWidget.state.isChecked == nil then
+                thisWidget.state.isChecked = Iris._widgetState(thisWidget, "isChecked", false)
             end
         end,
-        ChildDiscarded = function(thisWidget, childWidget)
-            if childWidget.type ~= "Window" then
-                NumNonWindowChildren = NumNonWindowChildren - 1
-                if NumNonWindowChildren == 0 then
-                    thisWidget.Instance.PseudoWindowScreenGui.PseudoWindow.Visible = false
-                end
+        UpdateState = function(thisWidget)
+            local CheckboxButton = thisWidget.Instance.CheckboxButton
+            local Box = CheckboxButton.Box
+            local Check = Box.Check
+
+            if thisWidget.state.isChecked.value then
+                Check.ImageTransparency = 0
+                Check.Visible = true
+                thisWidget.lastCheckedTick = Iris._cycleTick + 1
+            else
+                Check.ImageTransparency = 1
+                Check.Visible = false
+                thisWidget.lastUncheckedTick = Iris._cycleTick + 1
             end
         end
     })
