@@ -3492,14 +3492,18 @@ return function(Iris, widgets)
             widgets.applyFrameStyle(Box, true, true)
             widgets.UICorner(Box, Iris._config.FrameRounding)
 
-            local Check = Instance.new("ImageLabel")
+            local Check = Instance.new("TextLabel")
             Check.Name = "Check"
             Check.Size = UDim2.fromScale(1, 1)
             Check.BackgroundTransparency = 1
             Check.BorderSizePixel = 0
-            Check.Image = widgets.ICONS.CHECK_MARK
-            Check.ImageColor3 = Iris._config.TextColor
-            Check.ImageTransparency = 1
+            Check.Text = "✓"
+            Check.TextColor3 = Iris._config.TextColor
+            Check.TextTransparency = 1
+            Check.TextSize = Iris._config.TextSize
+            Check.Font = Enum.Font.SourceSansBold
+            Check.TextXAlignment = Enum.TextXAlignment.Center
+            Check.TextYAlignment = Enum.TextYAlignment.Center
             Check.ZIndex = thisWidget.ZIndex + 3
             Check.LayoutOrder = thisWidget.ZIndex + 3
             Check.Parent = Box
@@ -3550,11 +3554,11 @@ return function(Iris, widgets)
             local Check = Box.Check
 
             if thisWidget.state.isChecked.value then
-                Check.ImageTransparency = 0
+                Check.TextTransparency = 0
                 Check.Visible = true
                 thisWidget.lastCheckedTick = Iris._cycleTick + 1
             else
-                Check.ImageTransparency = 1
+                Check.TextTransparency = 1
                 Check.Visible = false
                 thisWidget.lastUncheckedTick = Iris._cycleTick + 1
             end
