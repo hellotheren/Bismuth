@@ -3476,7 +3476,7 @@ return function(Iris, widgets)
             CheckboxButton.LayoutOrder = thisWidget.ZIndex + 1
             CheckboxButton.Parent = Checkbox
 
-            local BoxSize = Iris._config.TextSize
+            local BoxSize = Iris._config.TextSize+6
             local Box = Instance.new("Frame")
             Box.Name = "Box"
             Box.Size = UDim2.fromOffset(BoxSize, BoxSize)
