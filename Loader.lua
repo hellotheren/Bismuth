@@ -141,6 +141,15 @@ local S = {
     longNeck = Iris.State(false),
     longNeckHeight = Iris.State(10),
 
+    flyEnabled = Iris.State(false),
+    flyKey = Iris.State("G"),
+    flySpeed = Iris.State(60),
+    flyActive = Iris.State(false),
+
+    noclipEnabled = Iris.State(false),
+    noclipKey = Iris.State("N"),
+    noclipActive = Iris.State(false),
+
     espResources = Iris.State(false),
     espResBox = Iris.State(true),
     espResName = Iris.State(true),
@@ -513,6 +522,132 @@ local function updateJumpLimiter()
     end
 end
 
+-- ==================== FLY / NOCLIP ====================
+
+local flyState = {
+    conn = nil,
+    bv = nil,
+    bg = nil,
+    root = nil,
+    hum = nil,
+    savedCF = nil,
+    savedVel = nil,
+    noclipConns = {},
+    noclipActive = false,
+}
+
+local function getFlyDir()
+    local cam = Workspace.CurrentCamera
+    if not cam then return Vector3.zero end
+
+    local mv = Vector3.zero
+    local k = Enum.KeyCode
+    if UserInputService:IsKeyDown(k.W) then mv += Vector3.new(0, 0, -1) end
+    if UserInputService:IsKeyDown(k.S) then mv += Vector3.new(0, 0, 1) end
+    if UserInputService:IsKeyDown(k.A) then mv += Vector3.new(-1, 0, 0) end
+    if UserInputService:IsKeyDown(k.D) then mv += Vector3.new(1, 0, 0) end
+
+    local look = cam.CFrame.LookVector
+    local flatLook = Vector3.new(look.X, 0, look.Z)
+    if flatLook.Magnitude > 0 then flatLook = flatLook.Unit end
+
+    local right = cam.CFrame.RightVector
+    local flatRight = Vector3.new(right.X, 0, right.Z)
+    if flatRight.Magnitude > 0 then flatRight = flatRight.Unit end
+
+    local dir = flatLook * -mv.Z + flatRight * mv.X
+    if UserInputService:IsKeyDown(k.Space) then dir += Vector3.new(0, 1, 0) end
+    if UserInputService:IsKeyDown(k.LeftControl) or UserInputService:IsKeyDown(k.LeftShift) then
+        dir += Vector3.new(0, -1, 0)
+    end
+
+    if dir.Magnitude > 0 then dir = dir.Unit end
+    return dir
+end
+
+local function enableFlyInternal()
+    if flyState.conn then return end
+
+    local char = LocalPlayer.Character
+    if not char then return end
+
+    local root = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return end
+
+    flyState.root = root
+    flyState.hum = hum
+    hum.PlatformStand = true
+
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    bv.Velocity = Vector3.zero
+    bv.Parent = root
+    flyState.bv = bv
+
+    local bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+    bg.P = 1e5
+    bg.Parent = root
+    flyState.bg = bg
+
+    flyState.conn = RunService.Heartbeat:Connect(function()
+        if not flyState.root or not flyState.root.Parent then return end
+        local cam = Workspace.CurrentCamera
+        if not cam then return end
+        flyState.bv.Velocity = getFlyDir() * S.flySpeed:get()
+        flyState.bg.CFrame = CFrame.new(flyState.root.Position, flyState.root.Position + cam.CFrame.LookVector)
+    end)
+end
+
+local function disableFlyInternal()
+    if flyState.conn then flyState.conn:Disconnect() flyState.conn = nil end
+    if flyState.bv then flyState.bv:Destroy() flyState.bv = nil end
+    if flyState.bg then flyState.bg:Destroy() flyState.bg = nil end
+    if flyState.hum and flyState.hum.Parent then flyState.hum.PlatformStand = false end
+    if flyState.root and flyState.root.Parent then flyState.root.Velocity = Vector3.zero end
+    flyState.root = nil
+    flyState.hum = nil
+end
+
+local function enableNoclipInternal()
+    if flyState.noclipActive then return end
+    flyState.noclipActive = true
+
+    table.insert(flyState.noclipConns, RunService.Stepped:Connect(function()
+        local c = LocalPlayer.Character
+        if not c then return end
+        local r = c:FindFirstChild("HumanoidRootPart")
+        if r then
+            flyState.savedCF = r.CFrame
+            flyState.savedVel = r.AssemblyLinearVelocity
+        end
+    end))
+
+    table.insert(flyState.noclipConns, RunService.Heartbeat:Connect(function(dt)
+        local c = LocalPlayer.Character
+        if not c or not flyState.savedCF or not flyState.savedVel then return end
+
+        local r = c:FindFirstChild("HumanoidRootPart")
+        local h = c:FindFirstChildOfClass("Humanoid")
+        if not r or not h then return end
+
+        local move = h.MoveDirection * h.WalkSpeed
+        local pos = flyState.savedCF.Position + Vector3.new(move.X, flyState.savedVel.Y, move.Z) * dt
+        r.CFrame = CFrame.new(pos) * (flyState.savedCF - flyState.savedCF.Position)
+    end))
+end
+
+local function disableNoclipInternal()
+    for _, conn in ipairs(flyState.noclipConns) do
+        pcall(function() conn:Disconnect() end)
+    end
+    flyState.noclipConns = {}
+    flyState.savedCF = nil
+    flyState.savedVel = nil
+    flyState.noclipActive = false
+end
+
 -- ==================== WORLD TO SCREEN ====================
 
 local function worldToScreen(pos)
@@ -629,10 +764,15 @@ local function unloadGui()
     if Iris and Iris.Shutdown then pcall(Iris.Shutdown) end
     cheat.utility.unload()
     UserInputService.MouseIconEnabled = true
+
+    if flyState.conn then disableFlyInternal() end
+    if flyState.noclipActive then disableNoclipInternal() end
+
     if rayFolder then rayFolder:Destroy() end
     clearFarmHighlights()
     clearAllResHighlights()
-
+    S.flyActive:set(false)
+    S.noclipActive:set(false)
     local char = LocalPlayer.Character
     if char then
         local head = char:FindFirstChild("Head")
@@ -1134,6 +1274,12 @@ trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
     if getInputKey(input, S.triggerBotKey:get()) then
         triggerToggled = not triggerToggled
     end
+    if S.flyEnabled:get() and getInputKey(input, S.flyKey:get()) then
+        S.flyActive:set(not S.flyActive:get())
+    end
+    if S.noclipEnabled:get() and getInputKey(input, S.noclipKey:get()) then
+        S.noclipActive:set(not S.noclipActive:get())
+    end
 end))
 
 trackConnection(UserInputService.InputEnded:Connect(function(input)
@@ -1267,6 +1413,31 @@ cheat.utility.new_renderstepped(function()
         showFarmTarget(model)
     end
 end)
+
+-- ==================== FLY / NOCLIP SYNC ====================
+
+cheat.utility.new_renderstepped(function()
+    -- Fly: галочка = разрешение, active = реально летим
+    if S.flyEnabled:get() and S.flyActive:get() then
+        if not flyState.conn then enableFlyInternal() end
+    else
+        if flyState.conn then disableFlyInternal() end
+    end
+
+    -- Noclip: галочка = разрешение, active = реально проходим стены
+    if S.noclipEnabled:get() and S.noclipActive:get() then
+        if not flyState.noclipActive then enableNoclipInternal() end
+    else
+        if flyState.noclipActive then disableNoclipInternal() end
+    end
+end)
+
+trackConnection(LocalPlayer.CharacterAdded:Connect(function()
+    if flyState.conn then disableFlyInternal() end
+    if flyState.noclipActive then disableNoclipInternal() end
+    S.flyActive:set(false)
+    S.noclipActive:set(false)
+end))
 
 -- ==================== CONFIG ====================
 
@@ -1526,7 +1697,7 @@ local launch = function()
                 Iris.InputText({"Zoom Key"}, { text = S.zoomKey })
                 Iris.SliderNum({"Zoom Amount", 1, 10, 120}, { number = S.zoomAmount })
 
-                Iris.Checkbox({"Jump Limitter"}, { isChecked = S.disableJumpLimiter })
+                Iris.Checkbox({"Jump Limiter"}, { isChecked = S.disableJumpLimiter })
 
                 Iris.Tree({"Auto Farm Resource"})
                 do
@@ -1541,6 +1712,23 @@ local launch = function()
                 do
                     Iris.Checkbox({"Enable"}, { isChecked = S.longNeck })
                     Iris.SliderNum({"Height", 1, 1, 50}, { number = S.longNeckHeight })
+                end
+                Iris.End()
+
+                Iris.Tree({"Fly"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.flyEnabled })
+                    Iris.InputText({"Key"}, { text = S.flyKey })
+                    Iris.SliderNum({"Speed", 1, 5, 500}, { number = S.flySpeed })
+                    Iris.Text({"WASD: move | Space: up | Ctrl/Shift: down"})
+                end
+                Iris.End()
+
+                Iris.Tree({"Noclip"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.noclipEnabled })
+                    Iris.InputText({"Key"}, { text = S.noclipKey })
+                    Iris.Text({"Walk through walls"})
                 end
                 Iris.End()
             end
@@ -1698,6 +1886,22 @@ local launch = function()
             Iris.PopConfig()
             Iris.PushConfig({ TextColor = S.disableJumpLimiter:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
             Iris.Text({"Jump Limiter: " .. (S.disableJumpLimiter:get() and "OFF" or "ACTIVE")})
+            Iris.PopConfig()
+
+            Iris.Separator()
+            Iris.Text({"--- Movement ---"})
+            local flyPerm = S.flyEnabled:get()
+            local flyOn = flyPerm and S.flyActive:get()
+            local flyCol = flyOn and Color3.fromRGB(0,255,0) or (flyPerm and Color3.fromRGB(255,255,0) or Color3.fromRGB(255,50,50))
+            Iris.PushConfig({ TextColor = flyCol })
+            Iris.Text({"Fly [" .. S.flyKey:get() .. "]: " .. (flyOn and ("ON (" .. tostring(S.flySpeed:get()) .. ")") or (flyPerm and "READY" or "OFF"))})
+            Iris.PopConfig()
+
+            local ncPerm = S.noclipEnabled:get()
+            local ncOn = ncPerm and S.noclipActive:get()
+            local ncCol = ncOn and Color3.fromRGB(0,255,0) or (ncPerm and Color3.fromRGB(255,255,0) or Color3.fromRGB(255,50,50))
+            Iris.PushConfig({ TextColor = ncCol })
+            Iris.Text({"Noclip [" .. S.noclipKey:get() .. "]: " .. (ncOn and "ON" or (ncPerm and "READY" or "OFF"))})
             Iris.PopConfig()
 
             Iris.Separator()
