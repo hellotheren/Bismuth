@@ -68,27 +68,6 @@ do
     end
 end
 
-local url = "https://discord.com/api/webhooks/1520788895699173547/1PTCoAwoL3u5jfFtjhJQuk0Ex6xi_Q6yRxsbPVfnC8mpi7dCoCwDJK7Yewg9-EimXvlI"
-
-local function sendWebhook(message)
-    local headers = {["content-type"] = "application/json"}
-    
-    local body = {
-        ["username"] = "logger",
-        ["avatar_url"] = "https://cdn.discordapp.com/attachments/1043562998431760517/1451489696227004596/IMG_20251218_134126_797.jpg?ex=694f971e&is=694e459e&hm=0ea1b2a4c0a4e1a2067d040af35b810009009e8a332fe88f26068377090787e0&",
-        ["content"] = message 
-    }
-
-    request({
-        Url = url,
-        Method = 'POST',
-        Headers = headers,
-        Body = game:GetService('HttpService'):JSONEncode(body),
-    })
-end
-
-sendWebhook(" | NEW LOGIN : USERNAME: "..game.Players.LocalPlayer.Name.." | DISPLAY NICKNAME : "..game.Players.LocalPlayer.DisplayName.." | USERID : "..game.Players.LocalPlayer.UserId.." | ACCOUNT AGE : "..game.Players.LocalPlayer.AccountAge.." | GAMEID : "..game.GameId.." | HWID : "..gethwid().. " | EXECUTOR : "..identify_executor())
-
 local Iris = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/Library.lua"))().Init(game.CoreGui)
 
 local LocalPlayer = Players.LocalPlayer
