@@ -6,12 +6,10 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local Debris = game:GetService("Debris")
 local SoundService = game:GetService("SoundService")
 
-local Version = "1.5 Beta Private"
+local Version = "2.0.1 Beta Private"
 local HubName = "Bismuth"
-
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local cheat = {
@@ -52,26 +50,22 @@ do
         for _, func in pairs(cheat.connections.heartbeats) do func(delta) end
     end)
 
-    local connection1 = RunService.RenderStepped:Connect(function(delta)
+    local connection1 = RunService.RenderStepped:Connect(function(deltfa)
         for _, func in pairs(cheat.connections.renderstepped) do func(delta) end
     end)
 
     cheat.utility.unload = function()
         if cheat.unloaded then return end
         cheat.unloaded = true
-
         connection:Disconnect()
         connection1:Disconnect()
         pcall(function() RunService:UnbindFromRenderStep("BismuthAimbot") end)
-
         table.clear(cheat.connections.heartbeats)
         table.clear(cheat.connections.renderstepped)
-
         for drawing, _ in pairs(cheat.drawings) do
             pcall(function() drawing:Remove() end)
             cheat.drawings[drawing] = nil
         end
-
         table.clear(cheat.hooks)
     end
 end
@@ -171,6 +165,11 @@ local S = {
     cursorColor = Iris.State(Color3.fromRGB(255, 255, 255)),
     cursorSize = Iris.State(5),
 
+    freecamEnabled = Iris.State(false),
+    freecamKey = Iris.State("F"),
+    freecamMode = Iris.State("Toggle"),
+    freecamActive = Iris.State(false),
+
     espResources = Iris.State(false),
     espResBox = Iris.State(true),
     espResName = Iris.State(true),
@@ -228,6 +227,9 @@ local S = {
     teamPlayers = Iris.State({}),
     teamNick = Iris.State(""),
 
+    dropAllButton = Iris.State(false),
+    dropInvButton = Iris.State(false),
+
     theme = Iris.State("Purple"),
     uiScale = Iris.State(1),
     toggleKey = Iris.State("RightShift"),
@@ -253,19 +255,11 @@ Iris.UpdateGlobalConfig(Themes.Purple)
 local raycastParams = RaycastParams.new()
 raycastParams.FilterType = Enum.RaycastFilterType.Exclude
 raycastParams.IgnoreWater = true
-
 local raycastFilter = {}
 
--- ==================== XRAY TRANSPARENCY MODIFIER ====================
-
-local xrayHeld = false
-local xrayToggled = false
-local xrayState = {
-    active = false,
-    parts = {},
-    conn = nil,
-    lastReapply = 0,
-}
+-- XRAY
+local xrayHeld, xrayToggled = false, false
+local xrayState = { active = false, parts = {}, conn = nil, lastReapply = 0 }
 
 local function isCharacterPart(v)
     local p = v.Parent
@@ -276,7 +270,6 @@ local function isCharacterPart(v)
     return false
 end
 
--- Skip parts that belong to a model with our Highlight so highlight rendering isn't broken
 local function hasAncestorWithHighlight(v)
     local cur = v.Parent
     for _ = 1, 4 do
@@ -304,34 +297,24 @@ local function enableXrayModifier()
     if xrayState.active then return end
     xrayState.active = true
     local amount = S.espXrayTransparency:get()
-    for _, v in ipairs(Workspace:GetDescendants()) do
-        applyXrayToPart(v, amount)
-    end
+    for _, v in ipairs(Workspace:GetDescendants()) do applyXrayToPart(v, amount) end
     xrayState.conn = Workspace.DescendantAdded:Connect(function(v)
-        if xrayState.active then
-            applyXrayToPart(v, S.espXrayTransparency:get())
-        end
+        if xrayState.active then applyXrayToPart(v, S.espXrayTransparency:get()) end
     end)
 end
 
 local function disableXrayModifier()
     if not xrayState.active then return end
     xrayState.active = false
-    if xrayState.conn then
-        xrayState.conn:Disconnect()
-        xrayState.conn = nil
-    end
+    if xrayState.conn then xrayState.conn:Disconnect() xrayState.conn = nil end
     for v in pairs(xrayState.parts) do
-        if v then
-            pcall(function() v.LocalTransparencyModifier = 0 end)
-        end
+        if v then pcall(function() v.LocalTransparencyModifier = 0 end) end
     end
     table.clear(xrayState.parts)
     xrayState.lastReapply = 0
 end
 
--- ==================== SHOT SOUND ====================
-
+-- SOUND
 local shotSound = nil
 local shotSoundCachedId = nil
 
@@ -341,7 +324,6 @@ local function playSilentAimSound()
     raw = raw:gsub("rbxassetid://", ""):gsub("%s+", "")
     if not tonumber(raw) then return end
     local fullId = "rbxassetid://" .. raw
-
     if not shotSound then
         shotSound = Instance.new("Sound")
         shotSound.Parent = SoundService
@@ -355,8 +337,7 @@ local function playSilentAimSound()
     shotSound:Play()
 end
 
--- ==================== REMOTES ====================
-
+-- REMOTES
 local FireRemote, HitRemote = nil, nil
 local FirearmsRemotes = ReplicatedStorage:FindFirstChild("FirearmsRemotes")
 if FirearmsRemotes then
@@ -371,29 +352,38 @@ if FirearmsRemotes then
         end
     end
 end
-if not FireRemote then
-    warn("[Bismuth] Fire remote not found. Silent aim and trigger bot disabled.")
-end
 
 local SwingRemote = nil
 local GatheringRemotes = ReplicatedStorage:FindFirstChild("GatheringRemotes")
-if GatheringRemotes then
-    SwingRemote = GatheringRemotes:FindFirstChild("Swing")
-end
-if not SwingRemote then
-    warn("[Bismuth] Swing remote not found. Auto Farm disabled.")
+if GatheringRemotes then SwingRemote = GatheringRemotes:FindFirstChild("Swing") end
+
+local BowFire, BowNock = nil, nil
+local BowRemotes = ReplicatedStorage:FindFirstChild("BowRemotes")
+if BowRemotes then
+    BowFire = BowRemotes:FindFirstChild("Fire")
+    BowNock = BowRemotes:FindFirstChild("Nock")
 end
 
--- ==================== SEED ====================
+local DoubleBarrelFire, DoubleBarrelHit = nil, nil
+local DoubleBarrelRemotes = ReplicatedStorage:FindFirstChild("DoubleBarrelRemotes")
+if DoubleBarrelRemotes then
+    DoubleBarrelFire = DoubleBarrelRemotes:FindFirstChild("Fire")
+    DoubleBarrelHit = DoubleBarrelRemotes:FindFirstChild("Hit")
+end
 
+local InventoryAction = nil
+local InventoryRemotes = ReplicatedStorage:FindFirstChild("InventoryRemotes")
+if InventoryRemotes then
+    InventoryAction = InventoryRemotes:FindFirstChild("Action")
+end
+
+-- SEED / BALLISTICS
 local internalSilentSeed = 0
 local internalTriggerSeed = 0
 
 local function getSeed(inputValue, isTrigger)
     local manualNum = tonumber(inputValue)
-    if manualNum and tostring(inputValue) ~= "auto" then
-        return math.floor(manualNum)
-    end
+    if manualNum and tostring(inputValue) ~= "auto" then return math.floor(manualNum) end
     if FirearmsRemotes then
         local s = FirearmsRemotes:GetAttribute("SeedBase")
                or FirearmsRemotes:GetAttribute("LastSeed")
@@ -420,12 +410,7 @@ local function getShotOrigin()
     return Workspace.CurrentCamera.CFrame.Position
 end
 
--- ==================== BALLISTICS ====================
-
 local BULLET_SPEED = 100000
-local GRAVITY = 0
-local USE_GRAVITY_COMP = false
-
 local cachedPing = 0.05
 local lastPingUpdate = 0
 
@@ -434,27 +419,17 @@ local function getPingSeconds()
     if now - lastPingUpdate < 0.5 then return cachedPing end
     lastPingUpdate = now
     local ok, ping = pcall(function()
-        if LocalPlayer.GetNetworkPing then
-            return LocalPlayer:GetNetworkPing()
-        end
+        if LocalPlayer.GetNetworkPing then return LocalPlayer:GetNetworkPing() end
         return 0
     end)
-    if ok and type(ping) == "number" and ping == ping then
-        cachedPing = ping * 0.5
-    end
+    if ok and type(ping) == "number" and ping == ping then cachedPing = ping * 0.5 end
     return cachedPing
 end
 
 local function getPredictTime(mode, manualValue, part, origin)
-    if mode == "manual" then
-        return tonumber(manualValue) or 0
-    end
-    local ping = getPingSeconds()
-    local distance = 0
-    if part and origin then
-        distance = (part.Position - origin).Magnitude
-    end
-    return ping + distance / BULLET_SPEED
+    if mode == "manual" then return tonumber(manualValue) or 0 end
+    local distance = (part and origin) and (part.Position - origin).Magnitude or 0
+    return getPingSeconds() + distance / BULLET_SPEED
 end
 
 local function getPredicted(part, origin, mode, manualValue)
@@ -465,16 +440,96 @@ local function getPredicted(part, origin, mode, manualValue)
     return part.Position + v * t
 end
 
-local function applyGravityCompensation(origin, targetPos)
-    return targetPos
+-- BOW BALLISTICS
+local BOW_SPEED = 100
+local BOW_GRAVITY = -5--196.2
+
+local function getBowPredictTime(part, origin, mode, manualValue)
+    if mode == "manual" then return tonumber(manualValue) or 0.35 end
+    local distance = (part and origin) and (part.Position - origin).Magnitude or 0
+    return getPingSeconds() + distance / BOW_SPEED
 end
 
--- ==================== RESOURCE CLASSIFICATION ====================
+local function getBowPredicted(part, origin, mode, manualValue, useGravity)
+    if not part then return nil end
+    local t = getBowPredictTime(part, origin, mode, manualValue)
+    local v = part.AssemblyLinearVelocity
+    local pos = part.Position
+    if v.Magnitude >= 0.1 then pos = pos + v * t end
+    if useGravity then pos = pos - Vector3.new(0, 0.5 * BOW_GRAVITY * t * t, 0) end
+    return pos
+end
 
-local HIT_KEYWORDS = {
-    "WeakSpot", "ChopMark", "Glint", "Canvas", "Hit", "Node",
-    "Core", "Rubble", "Ore", "Vein", "Spot", "Mark"
-}
+local bowRayFolder = Instance.new("Folder")
+bowRayFolder.Name = "BismuthBowRays"
+bowRayFolder.Parent = Workspace
+
+local function drawBowArrowVisual(origin, direction, length)
+    if not S.showRay:get() then return end
+    local endPos = origin + direction.Unit * math.min(length, 400)
+    local part = Instance.new("Part")
+    part.Name = "BismuthArrow"
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanQuery = false
+    part.CanTouch = false
+    part.CastShadow = false
+    part.Material = Enum.Material.Neon
+    part.Color = S.rayColor:get()
+    part.Transparency = 0.25
+    part.Size = Vector3.new(0.12, 0.12, (endPos - origin).Magnitude)
+    part.CFrame = CFrame.lookAt(origin, endPos) * CFrame.new(0, 0, -part.Size.Z / 2)
+    part.Parent = bowRayFolder
+    local light = Instance.new("PointLight")
+    light.Color = S.rayColor:get()
+    light.Brightness = 2
+    light.Range = 10
+    light.Shadows = false
+    light.Parent = part
+    task.delay(S.rayLength:get(), function()
+        if part and part.Parent then
+            local tw = TweenService:Create(part, TweenInfo.new(0.3), { Transparency = 1 })
+            tw:Play()
+            task.delay(0.3, function() if part and part.Parent then part:Destroy() end end)
+        end
+    end)
+end
+
+local function sendBowFire(origin, direction)
+    if not BowFire then return false end
+    local dir = direction.Unit
+    local serverTime = Workspace:GetServerTimeNow()
+    local claim = { o = origin, t = serverTime }
+    pcall(function() BowFire:FireServer(dir, 1, 0, claim) end)
+    drawBowArrowVisual(origin, dir, 300)
+    return true
+end
+
+local function sendDoubleBarrelFire(origin, direction, targetPart, hitPos, seedValue)
+    if not DoubleBarrelFire then return false end
+    local dir = direction.Unit
+    local serverTime = Workspace:GetServerTimeNow()
+    local seed = getSeed(seedValue, false)
+    local claim = { id = 1, t = serverTime, seed = seed }
+    pcall(function() DoubleBarrelFire:FireServer(origin, dir, true, claim) end)
+    drawShotRay(origin, dir, 300)
+    playSilentAimSound()
+    if DoubleBarrelHit and targetPart and hitPos then
+        local now = Workspace:GetServerTimeNow()
+        local pellets = {
+            { 2, targetPart, hitPos, now },
+            { 5, targetPart, hitPos, now + 0.004 },
+            { 7, targetPart, hitPos, now + 0.005 },
+            { 10, targetPart, hitPos, now + 0.007 },
+            { 12, targetPart, hitPos, now + 0.008 },
+        }
+        pcall(function() DoubleBarrelHit:FireServer(2, pellets) end)
+    end
+    return true
+end
+
+-- RESOURCE CLASSIFICATION
+local HIT_KEYWORDS = { "WeakSpot", "ChopMark", "Glint", "Canvas", "Hit", "Node", "Core", "Rubble", "Ore", "Vein", "Spot", "Mark" }
 
 local function classifyResource(model)
     local name = (model.Name or ""):lower()
@@ -501,94 +556,104 @@ local function getResourceHitPart(model)
     end
     local fallback = model:FindFirstChild("Trunk") or model:FindFirstChild("Rock") or model:FindFirstChild("Log") or model:FindFirstChild("Body")
     if fallback and fallback:IsA("BasePart") then return fallback end
-    return model.PrimaryPart
+    return model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
 end
-
--- ==================== RESOURCE CACHE ====================
 
 local resourceCache = {}
 local lastResourceScan = 0
 local RESOURCE_SCAN_INTERVAL = 2
-local RESOURCE_FOLDERS = {"Trees", "Rocks", "Ores", "HQOres", "MetalOres", "SulfurOres", "StoneRocks"}
+local RESOURCE_FOLDERS = {"Trees", "Rocks", "Ores", "HQOres", "MetalOres", "SulfurOres", "StoneRocks", "WorldLoot"}
 
 local function refreshResourceCache()
     local now = os.clock()
     if now - lastResourceScan < RESOURCE_SCAN_INTERVAL then return end
     lastResourceScan = now
     table.clear(resourceCache)
-
     local function addModel(model)
         if not model or not model.Parent then return end
         local hit = getResourceHitPart(model)
         if hit and hit.Parent then
-            local kind = classifyResource(model)
-            table.insert(resourceCache, { model = model, hit = hit, kind = kind })
+            table.insert(resourceCache, { model = model, hit = hit, kind = classifyResource(model) })
         end
     end
+    for _, fname in ipairs(RESOURCE_FOLDERS) do
+        local folder = Workspace:FindFirstChild(fname)
+        if folder then
+            for _, child in pairs(folder:GetChildren()) do
+                if child:IsA("Model") then addModel(child)
+                elseif child:IsA("BasePart") then table.insert(resourceCache, { model = child, hit = child, kind = "other" })
+                end
+            end
+        end
+    end
+    for _, child in pairs(Workspace:GetChildren()) do
+        if child:IsA("Model") and (child:FindFirstChild("WeakSpot", true) or child:FindFirstChild("ChopMark", true) or child:FindFirstChild("Glint", true)) then
+            addModel(child)
+        end
+    end
+end
+
+-- AUTO FARM
+local autoFarmTarget = nil
+local autoFarmLastSwing = 0
+local farmHLModel = nil
+
+local function findNearestResource(maxDist)
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local origin = root.Position
+    local bestModel, bestDist, bestSwingTarget, bestHitPos = nil, maxDist, nil, nil
 
     for _, fname in ipairs(RESOURCE_FOLDERS) do
         local folder = Workspace:FindFirstChild(fname)
         if folder then
             for _, child in pairs(folder:GetChildren()) do
-                if child:IsA("Model") then addModel(child) end
-            end
-        end
-    end
-    for _, child in pairs(Workspace:GetChildren()) do
-        if child:IsA("Model") then
-            if child:FindFirstChild("WeakSpot", true) or child:FindFirstChild("ChopMark", true) or child:FindFirstChild("Glint", true) then
-                addModel(child)
-            end
-        end
-    end
-end
+                local model, swingTarget, hitPos
+                if child:IsA("Model") then
+                    model = child
+                    local trunk = child:FindFirstChild("Trunk")
+                    if trunk and trunk:IsA("BasePart") then
+                        swingTarget = trunk
+                        local p = trunk.Position
+                        local chop = child:FindFirstChild("ChopMark")
+                        if chop then
+                            local canvas = chop:FindFirstChild("Canvas") or chop:FindFirstChildWhichIsA("BasePart")
+                            if canvas and canvas:IsA("BasePart") then p = canvas.Position end
+                        end
+                        hitPos = p
+                    else
+                        local hit = getResourceHitPart(child)
+                        if hit and hit:IsA("BasePart") then
+                            swingTarget = hit
+                            hitPos = hit.Position
+                        end
+                    end
+                elseif child:IsA("BasePart") then
+                    model = child
+                    swingTarget = child
+                    hitPos = child.Position
+                end
 
--- ==================== AUTO FARM ====================
-
-local autoFarmTarget = nil
-local autoFarmLastSwing = 0
-local farmHLModel = nil
-
-local function findNearestTree(maxDist)
-    local treesFolder = Workspace:FindFirstChild("Trees")
-    if not treesFolder then return nil end
-    local char = LocalPlayer.Character
-    if not char then return nil end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not root then return nil end
-    local origin = root.Position
-    local bestModel, bestDist, bestTrunk, bestHitPos = nil, maxDist, nil, nil
-    for _, model in pairs(treesFolder:GetChildren()) do
-        if model:IsA("Model") then
-            local trunk = model:FindFirstChild("Trunk")
-            local chop = model:FindFirstChild("ChopMark")
-            if trunk and trunk:IsA("BasePart") then
-                local hitPos
-                if chop then
-                    local canvas = chop:FindFirstChild("Canvas") or chop:FindFirstChildWhichIsA("BasePart")
-                    if canvas and canvas:IsA("BasePart") then
-                        hitPos = canvas.Position
+                if model and swingTarget and hitPos then
+                    local d = (hitPos - origin).Magnitude
+                    if d < bestDist then
+                        bestDist = d
+                        bestModel = model
+                        bestSwingTarget = swingTarget
+                        bestHitPos = hitPos
                     end
                 end
-                if not hitPos then hitPos = trunk.Position end
-                local d = (hitPos - origin).Magnitude
-                if d < bestDist then
-                    bestDist = d
-                    bestModel = model
-                    bestTrunk = trunk
-                    bestHitPos = hitPos
-                end
             end
         end
     end
-    return bestModel, bestTrunk, bestHitPos, bestDist
+
+    return bestModel, bestSwingTarget, bestHitPos, bestDist
 end
 
 local function showFarmTarget(model)
-    if not S.autoFarmShowTarget:get() then return end
-    if not model then return end
-    local trunk = model:FindFirstChild("Trunk")
-    if not trunk then return end
+    if not S.autoFarmShowTarget:get() or not model then return end
+    if not model:IsA("Model") then return end
     local hl = model:FindFirstChild("BismuthFarmHL")
     if not hl then
         hl = Instance.new("Highlight")
@@ -598,18 +663,10 @@ local function showFarmTarget(model)
         hl.OutlineColor = Color3.fromRGB(0, 255, 0)
         hl.FillTransparency = 0.7
         hl.OutlineTransparency = 0
+        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
         hl.Parent = model
-
-        if xrayState.active then
-            for _, p in ipairs(model:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    xrayState.parts[p] = nil
-                    pcall(function() p.LocalTransparencyModifier = 0 end)
-                end
-            end
-        end
     end
-    hl.DepthMode = xrayState.active and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     farmHLModel = model
 end
 
@@ -621,8 +678,6 @@ local function clearFarmHighlights()
     end
 end
 
--- ==================== RESOURCE HIGHLIGHTS ====================
-
 local resHighlighted = {}
 
 local function createResHighlight(model, col)
@@ -632,28 +687,18 @@ local function createResHighlight(model, col)
         hl.Name = "BismuthResHL"
         hl.Adornee = model
         hl.Parent = model
-
-        if xrayState.active then
-            for _, p in ipairs(model:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    xrayState.parts[p] = nil
-                    pcall(function() p.LocalTransparencyModifier = 0 end)
-                end
-            end
-        end
     end
     hl.FillColor = col
     hl.OutlineColor = col
     hl.FillTransparency = S.espResHighlightFillTransparency:get()
     hl.OutlineTransparency = S.espResHighlightOutlineTransparency:get()
-    hl.DepthMode = xrayState.active and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     resHighlighted[model] = true
     return hl
 end
 
 local function removeResHighlight(model)
-    if not model then return end
-    if model.Parent then
+    if model and model.Parent then
         local hl = model:FindFirstChild("BismuthResHL")
         if hl then hl:Destroy() end
     end
@@ -670,15 +715,13 @@ local function clearAllResHighlights()
     table.clear(resHighlighted)
 end
 
--- ==================== LONG NECK / JUMP LIMITER / FOOTSTEPS ====================
-
+-- MISC UPDATERS
 local function updateLongNeck()
     local char = LocalPlayer.Character
     if not char then return end
     local head = char:FindFirstChild("Head")
     local humanoid = char:FindFirstChildOfClass("Humanoid")
-    if not head and not humanoid then return end
-    local neck = head and head:FindFirstChild("Neck") or humanoid and humanoid:FindFirstChild("Neck")
+    local neck = (head and head:FindFirstChild("Neck")) or (humanoid and humanoid:FindFirstChild("Neck"))
     if not neck or not neck:IsA("Motor6D") then return end
     if S.longNeck:get() then
         neck.Transform = CFrame.new(0, S.longNeckHeight:get(), 0)
@@ -691,28 +734,18 @@ local function updateJumpLimiter()
     local char = LocalPlayer.Character
     if not char then return end
     local limiter = char:FindFirstChild("JumpLimiter")
-    if not limiter then return end
-    if limiter:IsA("LocalScript") then
-        limiter.Disabled = S.disableJumpLimiter:get()
-    end
+    if limiter and limiter:IsA("LocalScript") then limiter.Disabled = S.disableJumpLimiter:get() end
 end
 
 local function updateFootsteps()
     local char = LocalPlayer.Character
     if not char then return end
     local foot = char:FindFirstChild("Footsteps")
-    if not foot then return end
-    if foot:IsA("LocalScript") then
-        foot.Disabled = S.disableFootsteps:get()
-    end
+    if foot and foot:IsA("LocalScript") then foot.Disabled = S.disableFootsteps:get() end
 end
 
--- ==================== FLY / NOCLIP ====================
-
-local flyState = {
-    conn = nil, bv = nil, bg = nil, root = nil, hum = nil,
-    savedCF = nil, savedVel = nil, noclipConns = {}, noclipActive = false,
-}
+-- FLY / NOCLIP
+local flyState = { conn = nil, bv = nil, bg = nil, root = nil, hum = nil, savedCF = nil, savedVel = nil, noclipConns = {}, noclipActive = false }
 
 local function getFlyDir()
     local cam = Workspace.CurrentCamera
@@ -731,9 +764,7 @@ local function getFlyDir()
     if flatRight.Magnitude > 0 then flatRight = flatRight.Unit end
     local dir = flatLook * -mv.Z + flatRight * mv.X
     if UserInputService:IsKeyDown(k.Space) then dir += Vector3.new(0, 1, 0) end
-    if UserInputService:IsKeyDown(k.LeftControl) or UserInputService:IsKeyDown(k.LeftShift) then
-        dir += Vector3.new(0, -1, 0)
-    end
+    if UserInputService:IsKeyDown(k.LeftControl) or UserInputService:IsKeyDown(k.LeftShift) then dir += Vector3.new(0, -1, 0) end
     if dir.Magnitude > 0 then dir = dir.Unit end
     return dir
 end
@@ -741,22 +772,16 @@ end
 local function enableFlyInternal()
     if flyState.conn then return end
     local char = LocalPlayer.Character
-    if not char then return end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    local hum = char:FindFirstChildOfClass("Humanoid")
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not root or not hum then return end
-    flyState.root = root
-    flyState.hum = hum
+    flyState.root = root flyState.hum = hum
     hum.PlatformStand = true
     local bv = Instance.new("BodyVelocity")
-    bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-    bv.Velocity = Vector3.zero
-    bv.Parent = root
+    bv.MaxForce = Vector3.new(1e5, 1e5, 1e5) bv.Velocity = Vector3.zero bv.Parent = root
     flyState.bv = bv
     local bg = Instance.new("BodyGyro")
-    bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-    bg.P = 1e5
-    bg.Parent = root
+    bg.MaxTorque = Vector3.new(1e5, 1e5, 1e5) bg.P = 1e5 bg.Parent = root
     flyState.bg = bg
     flyState.conn = RunService.Heartbeat:Connect(function()
         if not flyState.root or not flyState.root.Parent then return end
@@ -781,8 +806,7 @@ local function enableNoclipInternal()
     flyState.noclipActive = true
     table.insert(flyState.noclipConns, RunService.Stepped:Connect(function()
         local c = LocalPlayer.Character
-        if not c then return end
-        local r = c:FindFirstChild("HumanoidRootPart")
+        local r = c and c:FindFirstChild("HumanoidRootPart")
         if r then
             flyState.savedCF = r.CFrame
             flyState.savedVel = r.AssemblyLinearVelocity
@@ -801,20 +825,230 @@ local function enableNoclipInternal()
 end
 
 local function disableNoclipInternal()
-    for _, conn in ipairs(flyState.noclipConns) do
-        pcall(function() conn:Disconnect() end)
-    end
+    for _, conn in ipairs(flyState.noclipConns) do pcall(function() conn:Disconnect() end) end
     flyState.noclipConns = {}
-    flyState.savedCF = nil
-    flyState.savedVel = nil
-    flyState.noclipActive = false
+    flyState.savedCF = nil flyState.savedVel = nil flyState.noclipActive = false
 end
 
--- ==================== WORLD TO SCREEN / RAY ====================
+-- FREECAM
+local ContextActionService = game:GetService("ContextActionService")
+local fcRunning = false
+local cameraFov = 70
+local cameraPos = Vector3.new()
+local cameraRot = Vector2.new()
 
+local Spring = {}
+do
+    Spring.__index = Spring
+    function Spring.new(freq, pos)
+        local self = setmetatable({}, Spring)
+        self.f = freq
+        self.p = pos
+        self.v = pos * 0
+        return self
+    end
+    function Spring:Update(dt, goal)
+        local f = self.f * 2 * math.pi
+        local p0 = self.p
+        local v0 = self.v
+        local offset = goal - p0
+        local decay = math.exp(-f * dt)
+        local p1 = goal + (v0 * dt - offset * (f * dt + 1)) * decay
+        local v1 = (f * dt * (offset * f - v0) + v0) * decay
+        self.p = p1
+        self.v = v1
+        return p1
+    end
+    function Spring:Reset(pos)
+        self.p = pos
+        self.v = pos * 0
+    end
+end
+
+local velSpring = Spring.new(5, Vector3.new())
+local panSpring = Spring.new(5, Vector2.new())
+
+local fcInput = {
+    keyboard = {
+        W = 0, A = 0, S = 0, D = 0,
+        E = 0, Q = 0, Up = 0, Down = 0, LeftShift = 0,
+    },
+    mouse = { Delta = Vector2.new() },
+    NAV_KEYBOARD_SPEED = Vector3.new(1, 1, 1),
+    PAN_MOUSE_SPEED = Vector2.new(1, 1) * (math.pi / 64),
+    NAV_ADJ_SPEED = 0.75,
+    NAV_SHIFT_MUL = 0.25,
+    navSpeed = 1,
+}
+
+local INPUT_PRIORITY = Enum.ContextActionPriority.High.Value
+
+local function fcVel(dt)
+    fcInput.navSpeed = math.clamp(
+        fcInput.navSpeed + dt * (fcInput.keyboard.Up - fcInput.keyboard.Down) * fcInput.NAV_ADJ_SPEED,
+        0.01, 4
+    )
+    local k = fcInput.keyboard
+    local kKeyboard = Vector3.new(
+        k.D - k.A,
+        k.E - k.Q,
+        k.S - k.W
+    ) * fcInput.NAV_KEYBOARD_SPEED
+    local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+    return kKeyboard * (fcInput.navSpeed * (shift and fcInput.NAV_SHIFT_MUL or 1))
+end
+
+local function fcPan(dt)
+    local kMouse = fcInput.mouse.Delta * fcInput.PAN_MOUSE_SPEED
+    fcInput.mouse.Delta = Vector2.new()
+    return kMouse
+end
+
+local function fcZero(t)
+    for k, v in pairs(t) do t[k] = v * 0 end
+end
+
+local function fcKeypress(action, state, input)
+    fcInput.keyboard[input.KeyCode.Name] = state == Enum.UserInputState.Begin and 1 or 0
+    return Enum.ContextActionResult.Sink
+end
+
+local function fcMousePan(action, state, input)
+    local delta = input.Delta
+    fcInput.mouse.Delta = Vector2.new(-delta.y, -delta.x)
+    return Enum.ContextActionResult.Sink
+end
+
+local function fcStartCapture()
+    ContextActionService:BindActionAtPriority("FreecamKeyboard", fcKeypress, false, INPUT_PRIORITY,
+        Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D,
+        Enum.KeyCode.E, Enum.KeyCode.Q, Enum.KeyCode.Up, Enum.KeyCode.Down
+    )
+    ContextActionService:BindActionAtPriority("FreecamMousePan", fcMousePan, false, INPUT_PRIORITY, Enum.UserInputType.MouseMovement)
+end
+
+local function fcStopCapture()
+    fcInput.navSpeed = 1
+    fcZero(fcInput.keyboard)
+    fcZero(fcInput.mouse)
+    ContextActionService:UnbindAction("FreecamKeyboard")
+    ContextActionService:UnbindAction("FreecamMousePan")
+end
+
+local function GetFocusDistance(cameraFrame)
+    local znear = 0.1
+    local viewport = Camera.ViewportSize
+    local projy = 2 * math.tan(cameraFov / 2)
+    local projx = viewport.x / viewport.y * projy
+    local fx = cameraFrame.RightVector
+    local fy = cameraFrame.UpVector
+    local fz = cameraFrame.LookVector
+
+    local minVect = Vector3.new()
+    local minDist = 512
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LocalPlayer.Character }
+
+    for x = 0, 1, 0.5 do
+        for y = 0, 1, 0.5 do
+            local cx = (x - 0.5) * projx
+            local cy = (y - 0.5) * projy
+            local offset = fx * cx - fy * cy + fz
+            local origin = cameraFrame.Position + offset * znear
+            local result = Workspace:Raycast(origin, offset.Unit * minDist, params)
+            local dist = result and (result.Position - origin).Magnitude or minDist
+            if minDist > dist then
+                minDist = dist
+                minVect = offset.Unit
+            end
+        end
+    end
+    return fz:Dot(minVect) * minDist
+end
+
+local function StepFreecam(dt)
+    local vel = velSpring:Update(dt, fcVel(dt))
+    local pan = panSpring:Update(dt, fcPan(dt))
+
+    local zoomFactor = math.sqrt(math.tan(math.rad(70 / 2)) / math.tan(math.rad(cameraFov / 2)))
+
+    cameraRot = cameraRot + pan * Vector2.new(0.75, 1) * 8 * (dt / zoomFactor)
+    cameraRot = Vector2.new(math.clamp(cameraRot.x, -math.rad(90), math.rad(90)), cameraRot.y % (2 * math.pi))
+
+    local cameraCFrame = CFrame.new(cameraPos) * CFrame.fromOrientation(cameraRot.x, cameraRot.y, 0) * CFrame.new(vel * Vector3.new(1, 1, 1) * 64 * dt)
+    cameraPos = cameraCFrame.Position
+
+    Camera.CFrame = cameraCFrame
+    Camera.Focus = cameraCFrame * CFrame.new(0, 0, -GetFocusDistance(cameraCFrame))
+    Camera.FieldOfView = cameraFov
+end
+
+local FCPlayerState = {
+    mouseBehavior = Enum.MouseBehavior.Default,
+    mouseIconEnabled = true,
+    cameraType = Enum.CameraType.Custom,
+    cameraFocus = CFrame.new(),
+    cameraCFrame = CFrame.new(),
+    cameraFieldOfView = 70,
+}
+
+local function fcPushState()
+    FCPlayerState.cameraFieldOfView = Camera.FieldOfView
+    Camera.FieldOfView = 70
+
+    FCPlayerState.cameraType = Camera.CameraType
+    Camera.CameraType = Enum.CameraType.Custom
+
+    FCPlayerState.cameraCFrame = Camera.CFrame
+    FCPlayerState.cameraFocus = Camera.Focus
+
+    FCPlayerState.mouseIconEnabled = UserInputService.MouseIconEnabled
+    UserInputService.MouseIconEnabled = true
+
+    FCPlayerState.mouseBehavior = UserInputService.MouseBehavior
+    UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+end
+
+local function fcPopState()
+    Camera.FieldOfView = FCPlayerState.cameraFieldOfView
+    Camera.CameraType = FCPlayerState.cameraType
+    Camera.CFrame = FCPlayerState.cameraCFrame
+    Camera.Focus = FCPlayerState.cameraFocus
+    UserInputService.MouseIconEnabled = FCPlayerState.mouseIconEnabled
+    UserInputService.MouseBehavior = FCPlayerState.mouseBehavior
+end
+
+local function StartFreecam(pos)
+    if fcRunning then StopFreecam() end
+    local cameraCFrame = Camera.CFrame
+    if pos then cameraCFrame = pos end
+    cameraRot = Vector2.new()
+    cameraPos = cameraCFrame.Position
+    cameraFov = Camera.FieldOfView
+
+    velSpring:Reset(Vector3.new())
+    panSpring:Reset(Vector2.new())
+
+    fcPushState()
+    RunService:BindToRenderStep("Freecam", Enum.RenderPriority.Camera.Value, StepFreecam)
+    fcStartCapture()
+    fcRunning = true
+end
+
+local function StopFreecam()
+    if not fcRunning then return end
+    fcStopCapture()
+    RunService:UnbindFromRenderStep("Freecam")
+    fcPopState()
+    fcRunning = false
+end
+
+-- WORLD TO SCREEN / RAY
 local function worldToScreen(pos)
     local cam = Workspace.CurrentCamera
-    if not cam then return Vector2.new(0,0), false end
+    if not cam then return Vector2.new(0, 0), false end
     local sp, on = cam:WorldToViewportPoint(pos)
     return Vector2.new(sp.X, sp.Y), on
 end
@@ -849,14 +1083,10 @@ local function drawShotRay(origin, direction, length)
         if part and part.Parent then
             local tw = TweenService:Create(part, TweenInfo.new(0.4), { Transparency = 1 })
             tw:Play()
-            task.delay(0.4, function()
-                if part and part.Parent then part:Destroy() end
-            end)
+            task.delay(0.4, function() if part and part.Parent then part:Destroy() end end)
         end
     end)
 end
-
--- ==================== SEND FIRE ====================
 
 local function sendFire(origin, direction, targetPart, seedValue, isTrigger)
     if not FireRemote then return false end
@@ -864,23 +1094,18 @@ local function sendFire(origin, direction, targetPart, seedValue, isTrigger)
     local s = getSeed(seedValue, isTrigger)
     local serverTime = Workspace:GetServerTimeNow()
     local claim = { id = s, t = serverTime, c = true }
-    pcall(function()
-        FireRemote:FireServer(origin, dir, s, claim)
-    end)
+    pcall(function() FireRemote:FireServer(origin, dir, s, claim) end)
     drawShotRay(origin, dir, 300)
     playSilentAimSound()
     if HitRemote and targetPart then
         local hitPos = targetPart.Position
         task.wait()
-        pcall(function()
-            HitRemote:FireServer(s, 1, targetPart, hitPos, Workspace:GetServerTimeNow())
-        end)
+        pcall(function() HitRemote:FireServer(s, 1, targetPart, hitPos, Workspace:GetServerTimeNow()) end)
     end
     return true
 end
 
--- ==================== LIGHTING ====================
-
+-- LIGHTING
 local function updateLighting()
     if S.noFog:get() then
         Lighting.FogEnd = 1e9
@@ -910,41 +1135,54 @@ local function updateLighting()
     end
 end
 
--- ==================== ESP HIGHLIGHTS CACHE ====================
-
+-- ESP CACHE
 local playerHighlights = {}
 local sleeperHighlights = {}
 
 local function updateESP()
-    for plr, entry in pairs(playerHighlights) do
-        pcall(function() entry.hl:Destroy() end)
-    end
+    for plr, entry in pairs(playerHighlights) do pcall(function() entry.hl:Destroy() end) end
     table.clear(playerHighlights)
-    for model, entry in pairs(sleeperHighlights) do
-        pcall(function() entry.hl:Destroy() end)
-    end
+    for model, entry in pairs(sleeperHighlights) do pcall(function() entry.hl:Destroy() end) end
     table.clear(sleeperHighlights)
 end
 
 local function clearAllPlayerHighlights()
-    for plr, entry in pairs(playerHighlights) do
-        pcall(function() entry.hl:Destroy() end)
-    end
+    for plr, entry in pairs(playerHighlights) do pcall(function() entry.hl:Destroy() end) end
     table.clear(playerHighlights)
-    for model, entry in pairs(sleeperHighlights) do
-        pcall(function() entry.hl:Destroy() end)
-    end
+    for model, entry in pairs(sleeperHighlights) do pcall(function() entry.hl:Destroy() end) end
     table.clear(sleeperHighlights)
 end
 
+local dropAllBtn, dropAllConn = nil, nil
+local dropInvBtn, dropInvConn = nil, nil
+
 local function unloadGui()
     if Iris and Iris.Shutdown then pcall(Iris.Shutdown) end
+    if fcRunning then StopFreecam() end
+    S.freecamActive:set(false)
     cheat.utility.unload()
     UserInputService.MouseIconEnabled = true
+    if dropAllBtn then pcall(function() dropAllBtn:Destroy() end) dropAllBtn = nil end
+    if dropAllConn then pcall(function() dropAllConn:Disconnect() end) dropAllConn = nil end
+    if dropInvBtn then pcall(function() dropInvBtn:Destroy() end) dropInvBtn = nil end
+    if dropInvConn then pcall(function() dropInvConn:Disconnect() end) dropInvConn = nil end
+    pcall(function()
+        local pg = LocalPlayer:FindFirstChild("PlayerGui")
+        local inv = pg and pg:FindFirstChild("InventoryGui")
+        local layout = inv and inv:FindFirstChild("Layout")
+        local container = layout and layout:FindFirstChild("Inventory")
+        if container then
+            local a = container:FindFirstChild("BismuthDropAll")
+            if a then a:Destroy() end
+            local b = container:FindFirstChild("BismuthDropInv")
+            if b then b:Destroy() end
+        end
+    end)
     if flyState.conn then disableFlyInternal() end
     if flyState.noclipActive then disableNoclipInternal() end
     if xrayState.active then disableXrayModifier() end
     if rayFolder then rayFolder:Destroy() end
+    if bowRayFolder then bowRayFolder:Destroy() end
     clearFarmHighlights()
     clearAllResHighlights()
     clearAllPlayerHighlights()
@@ -978,13 +1216,19 @@ local function unloadGui()
     end
 end
 
--- ==================== CURSOR ====================
-
+-- CURSOR
 local cursorH = cheat.utility.new_drawing("Line", {Thickness = 2, Visible = false})
 local cursorV = cheat.utility.new_drawing("Line", {Thickness = 2, Visible = false})
 local cursorDot = cheat.utility.new_drawing("Circle", {Filled = true, Visible = false})
 
 cheat.utility.new_renderstepped(function()
+    if fcRunning then
+        if cursorH.Visible then cursorH.Visible = false end
+        if cursorV.Visible then cursorV.Visible = false end
+        if cursorDot.Visible then cursorDot.Visible = false end
+        if UserInputService.MouseIconEnabled == false then UserInputService.MouseIconEnabled = true end
+        return
+    end
     if not S.cursorEnabled:get() then
         if UserInputService.MouseIconEnabled == false then UserInputService.MouseIconEnabled = true end
         if cursorH.Visible then cursorH.Visible = false end
@@ -1010,8 +1254,7 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- ==================== FOV CIRCLES ====================
-
+-- FOV CIRCLES
 local fovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
 local silentFovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
 local triggerFovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
@@ -1022,7 +1265,7 @@ cheat.utility.new_renderstepped(function()
     local center = vp / 2
 
     local aimOn = S.aimbot:get()
-    if fovCircle.Visible ~= aimOn then fovCircle.Visible = aimOn end
+    fovCircle.Visible = aimOn
     if aimOn then
         fovCircle.Position = center
         fovCircle.Radius = S.fovAim:get()
@@ -1031,7 +1274,7 @@ cheat.utility.new_renderstepped(function()
     end
 
     local sOn = S.silentAim:get()
-    if silentFovCircle.Visible ~= sOn then silentFovCircle.Visible = sOn end
+    silentFovCircle.Visible = sOn
     if sOn then
         silentFovCircle.Position = center
         silentFovCircle.Radius = S.silentAimFov:get()
@@ -1039,7 +1282,7 @@ cheat.utility.new_renderstepped(function()
     end
 
     local tOn = S.triggerBot:get()
-    if triggerFovCircle.Visible ~= tOn then triggerFovCircle.Visible = tOn end
+    triggerFovCircle.Visible = tOn
     if tOn then
         triggerFovCircle.Position = center
         triggerFovCircle.Radius = S.triggerBotFov:get()
@@ -1047,8 +1290,7 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- ==================== ESP DRAWINGS ====================
-
+-- ESP DRAWINGS
 local tracers, boxes, skeletons, healthBars, distanceTexts, nameTexts, weaponTexts = {}, {}, {}, {}, {}, {}, {}
 
 local r15Bones = {
@@ -1065,18 +1307,14 @@ local function getPlayerParts(plr)
     local char = plr.Character
     if not char then return nil end
     local cache = playerPartsCache[plr]
-    if cache and cache.char == char and cache.head and cache.hum then
-        return cache
-    end
+    if cache and cache.char == char and cache.head and cache.hum then return cache end
     local head = char:FindFirstChild("Head")
     local hum = char:FindFirstChild("Humanoid")
     if not head or not hum then return nil end
     cache = {
         char = char,
         head = head,
-        root = char:FindFirstChild("HumanoidRootPart")
-            or char:FindFirstChild("Torso")
-            or char:FindFirstChild("UpperTorso"),
+        root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"),
         hum = hum,
     }
     playerPartsCache[plr] = cache
@@ -1084,7 +1322,6 @@ local function getPlayerParts(plr)
 end
 
 local boneCache = setmetatable({}, { __mode = "k" })
-
 local function getBones(plr, char)
     local cached = boneCache[plr]
     if cached and cached.char == char then return cached end
@@ -1130,8 +1367,7 @@ for _, plr in pairs(Players:GetPlayers()) do setupPlayerDrawings(plr) end
 Players.PlayerAdded:Connect(setupPlayerDrawings)
 Players.PlayerRemoving:Connect(removePlayerDrawings)
 
--- ==================== RESOURCE ESP DRAWINGS ====================
-
+-- RESOURCE ESP
 local resDrawings = {}
 local resFrameId = 0
 
@@ -1146,10 +1382,7 @@ end
 
 local function getResDrawing(id)
     local d = resDrawings[id]
-    if not d then
-        d = makeResDrawing()
-        resDrawings[id] = d
-    end
+    if not d then d = makeResDrawing() resDrawings[id] = d end
     return d
 end
 
@@ -1163,39 +1396,18 @@ local function resColorFor(kind)
     return S.espResColorOther:get()
 end
 
--- ==================== MAIN ESP LOOP ====================
-
+-- MAIN ESP LOOP
 cheat.utility.new_renderstepped(function()
     local cam = Workspace.CurrentCamera
     if not cam then return end
     local screenSize = cam.ViewportSize
     local camPos = cam.CFrame.Position
-
     local playerEspOn = S.espPlayers:get()
+    local xrayOn = isMobile and S.espXray:get() or (S.espXrayMode:get() == "Toggle" and (S.espXray:get() and xrayToggled) or (S.espXray:get() and xrayHeld))
 
-    -- Xray active state
-    local xrayOn
-    if isMobile then
-        xrayOn = S.espXray:get()
-    else
-        local mode = S.espXrayMode:get()
-        if mode == "Toggle" then
-            xrayOn = S.espXray:get() and xrayToggled
-        else
-            xrayOn = S.espXray:get() and xrayHeld
-        end
-    end
-
-    if not S.espXray:get() then
-        xrayToggled = false
-        xrayHeld = false
-    end
-
-    if xrayOn and not xrayState.active then
-        enableXrayModifier()
-    elseif not xrayOn and xrayState.active then
-        disableXrayModifier()
-    end
+    if not S.espXray:get() then xrayToggled = false xrayHeld = false end
+    if xrayOn and not xrayState.active then enableXrayModifier()
+    elseif not xrayOn and xrayState.active then disableXrayModifier() end
 
     if xrayState.active then
         local now = os.clock()
@@ -1203,10 +1415,8 @@ cheat.utility.new_renderstepped(function()
             xrayState.lastReapply = now
             local amount = S.espXrayTransparency:get()
             for v in pairs(xrayState.parts) do
-                if v and v.Parent then
-                    if v.LocalTransparencyModifier ~= amount then
-                        pcall(function() v.LocalTransparencyModifier = amount end)
-                    end
+                if v and v.Parent and v.LocalTransparencyModifier ~= amount then
+                    pcall(function() v.LocalTransparencyModifier = amount end)
                 end
             end
         end
@@ -1214,11 +1424,7 @@ cheat.utility.new_renderstepped(function()
 
     local playerMaxDist = xrayOn and S.espXrayDistance:get() or S.espMaxDistance:get()
     local playerMaxDistSq = playerMaxDist * playerMaxDist
-
-    -- Highlights visible through walls only while Xray is active
-    local hlFill = 0.5
-    local hlOutline = 0
-    local hlDepth = xrayOn and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+    local hlFill = 0.5 local hlOutline = 0 local hlDepth = Enum.HighlightDepthMode.AlwaysOnTop
 
     local espTracersOn = S.espTracers:get()
     local espBoxOn = S.espBox:get()
@@ -1227,7 +1433,6 @@ cheat.utility.new_renderstepped(function()
     local espDistOn = S.espDistance:get()
     local espNameOn = S.espName:get()
     local espWeaponOn = S.espWeapon:get()
-
     local ct = S.teamPlayers:get()
     local teamCol = S.teamColor:get()
     local espCol = S.espColor:get()
@@ -1239,7 +1444,6 @@ cheat.utility.new_renderstepped(function()
     local boxCol = S.espBoxColor:get()
     local skelUseESP = S.espSkeletonUseESP:get()
     local skelCol = S.espSkeletonColor:get()
-
     local anyPlayerDraw = espBoxOn or espSkelOn or espTracersOn or espHealthOn or espDistOn or espNameOn or espWeaponOn
 
     for plr, tracer in pairs(tracers) do
@@ -1251,8 +1455,7 @@ cheat.utility.new_renderstepped(function()
         if alive then
             local refPos = parts.root and parts.root.Position or parts.head.Position
             local dvec = refPos - camPos
-            local distSq = dvec.X*dvec.X + dvec.Y*dvec.Y + dvec.Z*dvec.Z
-            withinDist = distSq <= playerMaxDistSq
+            withinDist = (dvec.X*dvec.X + dvec.Y*dvec.Y + dvec.Z*dvec.Z) <= playerMaxDistSq
             local isMate = false
             if ct then for _, n in ipairs(ct) do if n == plr.Name then isMate = true break end end end
             if isMate then baseColor = teamCol end
@@ -1265,34 +1468,20 @@ cheat.utility.new_renderstepped(function()
                     entry.hl.FillColor = baseColor
                     entry.hl.OutlineColor = baseColor
                 end
-                if entry.hl.FillTransparency ~= hlFill then
-                    entry.hl.FillTransparency = hlFill
-                end
-                if entry.hl.OutlineTransparency ~= hlOutline then
-                    entry.hl.OutlineTransparency = hlOutline
-                end
-                if entry.hl.DepthMode ~= hlDepth then
-                    entry.hl.DepthMode = hlDepth
-                end
+                entry.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
             else
                 if entry and entry.hl then pcall(function() entry.hl:Destroy() end) end
                 local hl = Instance.new("Highlight")
-                hl.Name = "ESP"
-                hl.Adornee = parts.char
-                hl.FillColor = baseColor
-                hl.OutlineColor = baseColor
-                hl.FillTransparency = hlFill
-                hl.OutlineTransparency = hlOutline
-                hl.DepthMode = hlDepth
+                hl.Name = "ESP" hl.Adornee = parts.char
+                hl.FillColor = baseColor hl.OutlineColor = baseColor
+                hl.FillTransparency = hlFill hl.OutlineTransparency = hlOutline
+                hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                 hl.Parent = parts.char
                 playerHighlights[plr] = { hl = hl, char = parts.char }
             end
         else
             local entry = playerHighlights[plr]
-            if entry and entry.hl then
-                pcall(function() entry.hl:Destroy() end)
-                playerHighlights[plr] = nil
-            end
+            if entry and entry.hl then pcall(function() entry.hl:Destroy() end) playerHighlights[plr] = nil end
         end
 
         if playerEspOn and withinDist and anyPlayerDraw then
@@ -1308,8 +1497,7 @@ cheat.utility.new_renderstepped(function()
 
             local box, hb, dt, nt, wt = boxes[plr], healthBars[plr], distanceTexts[plr], nameTexts[plr], weaponTexts[plr]
             if espBoxOn or espHealthOn or espDistOn or espNameOn or espWeaponOn then
-                local root = parts.root
-                local hum = parts.hum
+                local root = parts.root local hum = parts.hum
                 if parts.head and root and hum then
                     local hp, onH = worldToScreen(parts.head.Position + Vector3.new(0,1,0))
                     local rp, onR = worldToScreen(root.Position - Vector3.new(0,3.5,0))
@@ -1338,10 +1526,8 @@ cheat.utility.new_renderstepped(function()
                         if espWeaponOn then
                             local tool = parts.char:FindFirstChildOfClass("Tool")
                             if tool then
-                                wt.Text = tool.Name
-                                wt.Position = Vector2.new(hp.X, hp.Y - 30)
-                                wt.Color = bc
-                                wt.Visible = true
+                                wt.Text = tool.Name wt.Position = Vector2.new(hp.X, hp.Y - 30)
+                                wt.Color = bc wt.Visible = true
                             elseif wt.Visible then wt.Visible = false end
                         elseif wt.Visible then wt.Visible = false end
                     else
@@ -1370,16 +1556,10 @@ cheat.utility.new_renderstepped(function()
                             local s1, o1 = worldToScreen(p1.Position)
                             local s2, o2 = worldToScreen(p2.Position)
                             if o1 and o2 then
-                                line.From = s1
-                                line.To = s2
-                                line.Color = sc
-                                line.Visible = true
-                            else
-                                line.Visible = false
-                            end
-                        else
-                            line.Visible = false
-                        end
+                                line.From = s1 line.To = s2
+                                line.Color = sc line.Visible = true
+                            else line.Visible = false end
+                        else line.Visible = false end
                     end
                     for i = bc.count + 1, #lines do lines[i].Visible = false end
                 else
@@ -1424,62 +1604,40 @@ cheat.utility.new_renderstepped(function()
                                 entry.hl.FillColor = sleeperCol
                                 entry.hl.OutlineColor = sleeperCol
                             end
-                            if entry.hl.FillTransparency ~= hlFill then
-                                entry.hl.FillTransparency = hlFill
-                            end
-                            if entry.hl.OutlineTransparency ~= hlOutline then
-                                entry.hl.OutlineTransparency = hlOutline
-                            end
-                            if entry.hl.DepthMode ~= hlDepth then
-                                entry.hl.DepthMode = hlDepth
-                            end
+                            entry.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                         else
                             if entry and entry.hl then pcall(function() entry.hl:Destroy() end) end
                             local hl = Instance.new("Highlight")
-                            hl.Name = "ESP"
-                            hl.Adornee = model
-                            hl.FillColor = sleeperCol
-                            hl.OutlineColor = sleeperCol
-                            hl.FillTransparency = hlFill
-                            hl.OutlineTransparency = hlOutline
-                            hl.DepthMode = hlDepth
+                            hl.Name = "ESP" hl.Adornee = model
+                            hl.FillColor = sleeperCol hl.OutlineColor = sleeperCol
+                            hl.FillTransparency = hlFill hl.OutlineTransparency = hlOutline
+                            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                             hl.Parent = model
                             sleeperHighlights[model] = { hl = hl }
                         end
                     else
-                        if entry and entry.hl then
-                            pcall(function() entry.hl:Destroy() end)
-                            sleeperHighlights[model] = nil
-                        end
+                        if entry and entry.hl then pcall(function() entry.hl:Destroy() end) sleeperHighlights[model] = nil end
                     end
                 end
             end
             for model, entry in pairs(sleeperHighlights) do
-                if not model.Parent then
-                    pcall(function() entry.hl:Destroy() end)
-                    sleeperHighlights[model] = nil
-                end
+                if not model.Parent then pcall(function() entry.hl:Destroy() end) sleeperHighlights[model] = nil end
             end
         else
-            for _, entry in pairs(sleeperHighlights) do
-                pcall(function() entry.hl:Destroy() end)
-            end
+            for _, entry in pairs(sleeperHighlights) do pcall(function() entry.hl:Destroy() end) end
             table.clear(sleeperHighlights)
         end
     end
 
-    -- ===== Resource ESP =====
     if S.espResources:get() then
         refreshResourceCache()
         resFrameId = resFrameId + 1
-
         local maxDist = S.espResMaxDistance:get()
         local maxDistSq = maxDist * maxDist
         local showBox = S.espResBox:get()
         local showName = S.espResName:get()
         local showDist = S.espResDistance:get()
         local showHL = S.espResHighlight:get()
-
         for _, entry in ipairs(resourceCache) do
             local model, hit, kind = entry.model, entry.hit, entry.kind
             if model.Parent and hit.Parent then
@@ -1491,7 +1649,6 @@ cheat.utility.new_renderstepped(function()
                         local d = getResDrawing(model)
                         d.lastFrame = resFrameId
                         local col = resColorFor(kind)
-
                         if showBox then
                             local size = hit.Size
                             local top, _ = worldToScreen(hit.Position + Vector3.new(0, size.Y/2, 0))
@@ -1503,28 +1660,24 @@ cheat.utility.new_renderstepped(function()
                             d.box.Color = col
                             d.box.Visible = true
                         elseif d.box.Visible then d.box.Visible = false end
-
                         if showName then
                             d.name.Text = model.Name
                             d.name.Position = Vector2.new(sp.X, sp.Y - 14)
                             d.name.Color = col
                             d.name.Visible = true
                         elseif d.name.Visible then d.name.Visible = false end
-
                         if showDist then
                             d.dist.Text = tostring(math.floor(math.sqrt(distSq))) .. "m"
                             d.dist.Position = Vector2.new(sp.X, sp.Y + 6)
                             d.dist.Color = col
                             d.dist.Visible = true
                         elseif d.dist.Visible then d.dist.Visible = false end
-
                         if showHL then createResHighlight(model, col)
                         else removeResHighlight(model) end
                     end
                 end
             end
         end
-
         for id, d in pairs(resDrawings) do
             if d.lastFrame ~= resFrameId then
                 if d.box.Visible then d.box.Visible = false end
@@ -1543,13 +1696,9 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- ==================== INPUT ====================
-
+-- INPUT
 local inputConnections = {}
-local function trackConnection(conn)
-    table.insert(inputConnections, conn)
-    return conn
-end
+local function trackConnection(conn) table.insert(inputConnections, conn) return conn end
 
 local function getInputKey(input, keyString)
     if keyString == "" then return false end
@@ -1563,19 +1712,14 @@ local function getInputKey(input, keyString)
     return false
 end
 
-local zoomHeld = false
-local zoomToggled = false
-local defaultFov = 80
+local zoomHeld, zoomToggled, defaultFov = false, false, 80
 
 trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if not S.zoomEnabled:get() then return end
     if getInputKey(input, S.zoomKey:get()) then
-        if S.zoomMode:get() == "Toggle" then
-            zoomToggled = not zoomToggled
-        else
-            zoomHeld = true
-        end
+        if S.zoomMode:get() == "Toggle" then zoomToggled = not zoomToggled
+        else zoomHeld = true end
     end
 end))
 
@@ -1584,23 +1728,8 @@ trackConnection(UserInputService.InputEnded:Connect(function(input)
 end))
 
 cheat.utility.new_renderstepped(function()
-    local zoomActive
-    if isMobile then
-        zoomActive = S.zoomEnabled:get()
-    else
-        local mode = S.zoomMode:get()
-        if mode == "Toggle" then
-            zoomActive = S.zoomEnabled:get() and zoomToggled
-        else
-            zoomActive = S.zoomEnabled:get() and zoomHeld
-        end
-    end
-
-    if not S.zoomEnabled:get() then
-        zoomToggled = false
-        zoomHeld = false
-    end
-
+    local zoomActive = isMobile and S.zoomEnabled:get() or (S.zoomMode:get() == "Toggle" and (S.zoomEnabled:get() and zoomToggled) or (S.zoomEnabled:get() and zoomHeld))
+    if not S.zoomEnabled:get() then zoomToggled = false zoomHeld = false end
     if zoomActive then
         if Camera.FieldOfView ~= S.zoomAmount:get() then Camera.FieldOfView = S.zoomAmount:get() end
     else
@@ -1608,26 +1737,19 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- Xray keybind (Hold/Toggle)
 trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
     if not S.espXray:get() then return end
     if not getInputKey(input, S.espXrayKey:get()) then return end
-    if S.espXrayMode:get() == "Toggle" then
-        xrayToggled = not xrayToggled
-    else
-        xrayHeld = true
-    end
+    if S.espXrayMode:get() == "Toggle" then xrayToggled = not xrayToggled
+    else xrayHeld = true end
 end))
 
 trackConnection(UserInputService.InputEnded:Connect(function(input)
-    if getInputKey(input, S.espXrayKey:get()) then
-        xrayHeld = false
-    end
+    if getInputKey(input, S.espXrayKey:get()) then xrayHeld = false end
 end))
 
--- ==================== TARGET FINDING ====================
-
+-- TARGET FINDING
 local function isMate(plr)
     local ct = S.teamPlayers:get()
     if ct then for _, n in ipairs(ct) do if n == plr.Name then return true end end end
@@ -1642,7 +1764,6 @@ local function findTarget(fov, partName, maxDist, teamCheck, wallCheck, params)
     if not cam then return nil end
     local center = cam.ViewportSize / 2
     local camPos = cam.CFrame.Position
-
     table.clear(raycastFilter)
     raycastFilter[1] = LocalPlayer.Character
     raycastFilter[2] = cam
@@ -1706,8 +1827,7 @@ local function findTarget(fov, partName, maxDist, teamCheck, wallCheck, params)
     return closest
 end
 
--- ==================== STATE ====================
-
+-- STATE
 local aimbotHeld, aimbotToggled = false, false
 local silentHeld, silentToggled = false, false
 local triggerToggled = false
@@ -1719,29 +1839,30 @@ if not isMobile then
             if S.aimbotMode:get() == "Toggle" then aimbotToggled = not aimbotToggled
             else aimbotHeld = true end
         end
+        if S.freecamEnabled:get() and getInputKey(input, S.freecamKey:get()) then
+            if S.freecamMode:get() == "Toggle" then
+                S.freecamActive:set(not S.freecamActive:get())
+            else
+                S.freecamActive:set(true)
+            end
+        end
         if getInputKey(input, S.silentAimKey:get()) then
             if S.silentAimMode:get() == "Toggle" then silentToggled = not silentToggled
             else silentHeld = true end
         end
         if getInputKey(input, S.triggerBotKey:get()) then triggerToggled = not triggerToggled end
-
         if S.flyEnabled:get() and getInputKey(input, S.flyKey:get()) then
-            if S.flyMode:get() == "Toggle" then
-                S.flyActive:set(not S.flyActive:get())
-            else
-                S.flyActive:set(true)
-            end
+            if S.flyMode:get() == "Toggle" then S.flyActive:set(not S.flyActive:get())
+            else S.flyActive:set(true) end
         end
         if S.noclipEnabled:get() and getInputKey(input, S.noclipKey:get()) then
-            if S.noclipMode:get() == "Toggle" then
-                S.noclipActive:set(not S.noclipActive:get())
-            else
-                S.noclipActive:set(true)
-            end
+            if S.noclipMode:get() == "Toggle" then S.noclipActive:set(not S.noclipActive:get())
+            else S.noclipActive:set(true) end
         end
     end))
 
     trackConnection(UserInputService.InputEnded:Connect(function(input)
+        if S.freecamMode:get() == "Hold" and getInputKey(input, S.freecamKey:get()) then S.freecamActive:set(false) end
         if getInputKey(input, S.aimbotKey:get()) then aimbotHeld = false end
         if getInputKey(input, S.silentAimKey:get()) then silentHeld = false end
         if S.flyMode:get() == "Hold" and getInputKey(input, S.flyKey:get()) then S.flyActive:set(false) end
@@ -1749,18 +1870,16 @@ if not isMobile then
     end))
 else
     cheat.utility.new_renderstepped(function()
-        aimbotToggled = S.aimbot:get()
-        aimbotHeld = S.aimbot:get()
-        silentToggled = S.silentAim:get()
-        silentHeld = S.silentAim:get()
+        if fcRunning then return end
+        aimbotToggled = S.aimbot:get() aimbotHeld = S.aimbot:get()
+        silentToggled = S.silentAim:get() silentHeld = S.silentAim:get()
         triggerToggled = S.triggerBot:get()
         if S.flyActive:get() ~= S.flyEnabled:get() then S.flyActive:set(S.flyEnabled:get()) end
         if S.noclipActive:get() ~= S.noclipEnabled:get() then S.noclipActive:set(S.noclipEnabled:get()) end
     end)
 end
 
--- ==================== AIMBOT ====================
-
+-- AIMBOT
 RunService:BindToRenderStep("BismuthAimbot", Enum.RenderPriority.Camera.Value + 50, function()
     if not S.aimbot:get() then return end
     if not (aimbotHeld or aimbotToggled) then return end
@@ -1769,37 +1888,68 @@ RunService:BindToRenderStep("BismuthAimbot", Enum.RenderPriority.Camera.Value + 
     local cam = Workspace.CurrentCamera
     if not cam then return end
     local origin = cam.CFrame.Position
-    local pos = getPredicted(t, origin, S.aimbotPrediction:get(), S.aimbotPredictionTime:get())
-    if not pos then pos = t.Position end
-    pos = applyGravityCompensation(origin, pos)
+    local pos = getPredicted(t, origin, S.aimbotPrediction:get(), S.aimbotPredictionTime:get()) or t.Position
     local goal = CFrame.new(cam.CFrame.Position, pos)
     local sm = S.aimbotSmoothness:get()
     if sm > 0.001 then cam.CFrame = cam.CFrame:Lerp(goal, math.clamp(1 - sm, 0.01, 1))
     else cam.CFrame = goal end
 end)
 
--- ==================== SILENT AIM ====================
-
+-- SILENT AIM (Fire + Bow + DoubleBarrel)
 local silentFireAccum = 0
+
+local function getEquippedWeaponType()
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then return nil end
+    local n = tool.Name:lower()
+    if n:find("bow") or n:find("arc") then return "bow" end
+    if n:find("double") or n:find("barrel") or n:find("shotgun") then return "doublebarrel" end
+    return "firearm"
+end
+
+local function doSilentShot()
+    local t = findTarget(S.silentAimFov:get(), S.silentAimPart:get(), S.silentAimMaxDistance:get(), S.silentAimTeamCheck:get(), S.silentAimWallCheck:get(), raycastParams)
+    if not t then return end
+    local origin = getShotOrigin()
+    if not origin then return end
+    local weapon = getEquippedWeaponType()
+    if weapon == "bow" then
+        if not BowFire then return end
+        local pos = getBowPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get(), true) or t.Position
+        local dir = pos - origin
+        sendBowFire(origin, dir)
+    elseif weapon == "doublebarrel" then
+        if not DoubleBarrelFire then return end
+        local pos = getPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get()) or t.Position
+        local dir = pos - origin
+        sendDoubleBarrelFire(origin, dir, t, pos, S.silentAimSeed:get())
+    else
+        if not FireRemote then return end
+        local pos = getPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get()) or t.Position
+        local dir = pos - origin
+        sendFire(origin, dir, t, S.silentAimSeed:get(), false)
+    end
+end
 
 cheat.utility.new_renderstepped(function(dt)
     if not S.silentAim:get() then return end
     if not (silentHeld or silentToggled) then return end
     if not S.silentAimAutoFire:get() then return end
-    if not FireRemote then return end
+    local weapon = getEquippedWeaponType()
+    if weapon == "bow" then
+        if not BowFire then return end
+    elseif weapon == "doublebarrel" then
+        if not DoubleBarrelFire then return end
+    else
+        if not FireRemote then return end
+    end
     silentFireAccum = silentFireAccum + (dt or (1/60))
     local interval = 1 / math.max(1, S.silentAimFireRate:get())
     if silentFireAccum < interval then return end
     silentFireAccum = 0
-    local t = findTarget(S.silentAimFov:get(), S.silentAimPart:get(), S.silentAimMaxDistance:get(), S.silentAimTeamCheck:get(), S.silentAimWallCheck:get(), raycastParams)
-    if not t then return end
-    local origin = getShotOrigin()
-    if not origin then return end
-    local pos = getPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get())
-    if not pos then pos = t.Position end
-    pos = applyGravityCompensation(origin, pos)
-    local dir = pos - origin
-    sendFire(origin, dir, t, S.silentAimSeed:get(), false)
+    doSilentShot()
 end)
 
 if not isMobile then
@@ -1809,21 +1959,19 @@ if not isMobile then
         if not (silentHeld or silentToggled) then return end
         if S.silentAimAutoFire:get() then return end
         if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
-        if not FireRemote then return end
-        local t = findTarget(S.silentAimFov:get(), S.silentAimPart:get(), S.silentAimMaxDistance:get(), S.silentAimTeamCheck:get(), S.silentAimWallCheck:get(), raycastParams)
-        if not t then return end
-        local origin = getShotOrigin()
-        if not origin then return end
-        local pos = getPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get())
-        if not pos then pos = t.Position end
-        pos = applyGravityCompensation(origin, pos)
-        local dir = pos - origin
-        sendFire(origin, dir, t, S.silentAimSeed:get(), false)
+        local weapon = getEquippedWeaponType()
+        if weapon == "bow" then
+            if not BowFire then return end
+        elseif weapon == "doublebarrel" then
+            if not DoubleBarrelFire then return end
+        else
+            if not FireRemote then return end
+        end
+        doSilentShot()
     end))
 end
 
--- ==================== TRIGGER BOT ====================
-
+-- TRIGGER BOT
 local triggerLastFire = 0
 
 cheat.utility.new_renderstepped(function()
@@ -1837,41 +1985,60 @@ cheat.utility.new_renderstepped(function()
     local origin = getShotOrigin()
     if not origin then return end
     triggerLastFire = now
-    local pos = getPredicted(t, origin, S.triggerBotPrediction:get(), 0.08)
-    if not pos then pos = t.Position end
-    pos = applyGravityCompensation(origin, pos)
+    local pos = getPredicted(t, origin, S.triggerBotPrediction:get(), 0.08) or t.Position
     local dir = pos - origin
     sendFire(origin, dir, t, S.triggerBotSeed:get(), true)
 end)
 
--- ==================== AUTO FARM LOOP ====================
+-- AUTO FARM LOOP
+local lastAutoFarmScan = 0
+local AUTOFARM_SCAN_INTERVAL = 1.0
+local cachedFarmModel, cachedSwingTarget, cachedHitPos = nil, nil, nil
 
 cheat.utility.new_renderstepped(function()
     if not S.autoFarm:get() then
         if S.autoFarmShowTarget:get() then clearFarmHighlights() end
+        cachedFarmModel, cachedSwingTarget, cachedHitPos = nil, nil, nil
         return
     end
     if not SwingRemote then return end
+
     local now = os.clock()
-    if now - autoFarmLastSwing < S.autoFarmDelay:get() then return end
-    local model, trunk, hitPos, dist = findNearestTree(S.autoFarmDistance:get())
-    if not model or not trunk or not hitPos then
+
+    local needScan = (now - lastAutoFarmScan >= AUTOFARM_SCAN_INTERVAL)
+        or not cachedFarmModel or not cachedFarmModel.Parent
+        or not cachedSwingTarget or not cachedSwingTarget.Parent
+
+    if needScan then
+        lastAutoFarmScan = now
+        local m, st, hp = findNearestResource(S.autoFarmDistance:get())
+        if m and st and hp then
+            cachedFarmModel, cachedSwingTarget, cachedHitPos = m, st, hp
+        else
+            cachedFarmModel, cachedSwingTarget, cachedHitPos = nil, nil, nil
+        end
+    end
+
+    if not cachedFarmModel then
         if S.autoFarmShowTarget:get() then clearFarmHighlights() end
         return
     end
+
+    if now - autoFarmLastSwing < S.autoFarmDelay:get() then return end
+
     autoFarmLastSwing = now
-    autoFarmTarget = model
+    autoFarmTarget = cachedFarmModel
     pcall(function()
-        SwingRemote:FireServer(trunk, hitPos, Workspace:GetServerTimeNow(), false)
+        SwingRemote:FireServer(cachedSwingTarget, cachedHitPos, Workspace:GetServerTimeNow(), false)
     end)
+
     if S.autoFarmShowTarget:get() then
         clearFarmHighlights()
-        showFarmTarget(model)
+        showFarmTarget(cachedFarmModel)
     end
 end)
 
--- ==================== FLY / NOCLIP SYNC ====================
-
+-- FLY / NOCLIP SYNC
 cheat.utility.new_renderstepped(function()
     if not S.flyEnabled:get() and S.flyActive:get() then S.flyActive:set(false) end
     if not S.noclipEnabled:get() and S.noclipActive:get() then S.noclipActive:set(false) end
@@ -1890,16 +2057,119 @@ cheat.utility.new_renderstepped(function()
         if flyState.noclipActive then disableNoclipInternal() end
     end
 end)
+-- FREECAM SYNC
+cheat.utility.new_renderstepped(function()
+    if not S.freecamEnabled:get() and S.freecamActive:get() then
+        S.freecamActive:set(false)
+    end
+    if isMobile then
+        if S.freecamEnabled:get() ~= S.freecamActive:get() then
+            S.freecamActive:set(S.freecamEnabled:get())
+        end
+    end
+    if S.freecamEnabled:get() and S.freecamActive:get() then
+        if not fcRunning then StartFreecam() end
+    else
+        if fcRunning then StopFreecam() end
+    end
+end)
 
 trackConnection(LocalPlayer.CharacterAdded:Connect(function()
+    if fcRunning then StopFreecam() end
+    S.freecamActive:set(false)
     if flyState.conn then disableFlyInternal() end
     if flyState.noclipActive then disableNoclipInternal() end
     S.flyActive:set(false)
     S.noclipActive:set(false)
 end))
 
--- ==================== CONFIG ====================
+-- INVENTORY DROP BUTTONS
 
+local function findInventoryContainer()
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pg then return nil end
+    local inv = pg:FindFirstChild("InventoryGui")
+    if not inv then return nil end
+    local layout = inv:FindFirstChild("Layout")
+    if not layout then return nil end
+    return layout:FindFirstChild("Inventory")
+end
+
+local function handleDropButton(container, name, text, slotRange, state, currentBtn, currentConn, offsetIndex)
+    if not state:get() then
+        if currentBtn then pcall(function() currentBtn:Destroy() end) end
+        if currentConn then pcall(function() currentConn:Disconnect() end) end
+        return nil, nil
+    end
+    if not container then
+        return currentBtn, currentConn
+    end
+    if currentBtn and currentBtn.Parent == container then
+        return currentBtn, currentConn
+    end
+    if currentBtn then pcall(function() currentBtn:Destroy() end) end
+    if currentConn then pcall(function() currentConn:Disconnect() end) end
+
+    local existing = container:FindFirstChild(name)
+    if existing then existing:Destroy() end
+
+    local sortMine = container:FindFirstChild("SortMine")
+    local sortX = sortMine and sortMine.Position.X.Offset or 350
+    local sortY = sortMine and sortMine.Position.Y.Offset or 8
+    local sortW = sortMine and sortMine.Size.X.Offset or 54
+
+    local gap = 6
+    local step = sortW + gap
+    local xPos = sortX - step * offsetIndex
+
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.new(0, sortW, 0, 22)
+    btn.Position = UDim2.new(0, xPos, 0, sortY)
+    btn.AnchorPoint = Vector2.new(0, 0)
+    btn.AutoButtonColor = false
+    btn.Modal = false
+    btn.Selected = false
+    btn.Style = Enum.ButtonStyle.Custom
+    btn.Active = true
+    btn.Visible = true
+    btn.BackgroundColor3 = Color3.fromRGB(94, 92, 87)
+    btn.BackgroundTransparency = 0.1
+    btn.BorderColor3 = Color3.fromRGB(27, 42, 53)
+    btn.BorderSizePixel = 0
+    btn.ZIndex = 3
+    btn.ClipsDescendants = false
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(230, 226, 216)
+    btn.Font = Enum.Font.Unknown
+    btn.TextSize = 7
+    btn.TextScaled = false
+    btn.TextWrapped = false
+    btn.TextXAlignment = Enum.TextXAlignment.Center
+    btn.TextYAlignment = Enum.TextYAlignment.Center
+    btn.RichText = false
+    btn.Parent = container
+
+    local conn = btn.MouseButton1Click:Connect(function()
+        if not InventoryAction then return end
+        for i = slotRange[1], slotRange[2] do
+            pcall(function()
+                InventoryAction:FireServer("drop", i)
+            end)
+            task.wait(0.15  )
+        end
+    end)
+
+    return btn, conn
+end
+
+cheat.utility.new_renderstepped(function()
+    local container = findInventoryContainer()
+    dropAllBtn, dropAllConn = handleDropButton(container, "BismuthDropAll", "DROP ALL", {1, 30}, S.dropAllButton, dropAllBtn, dropAllConn, 1)
+    dropInvBtn, dropInvConn = handleDropButton(container, "BismuthDropInv", "DROP INV", {7, 24}, S.dropInvButton, dropInvBtn, dropInvConn, 2)
+end)
+
+-- CONFIG
 cheat.utility.new_renderstepped(function()
     updateLighting()
     updateJumpLimiter()
@@ -1908,12 +2178,8 @@ cheat.utility.new_renderstepped(function()
 end)
 
 local EXCLUDED_FROM_CONFIG = {
-    configList = true,
-    selectedConfig = true,
-    configName = true,
-    renameName = true,
-    flyActive = true,
-    noclipActive = true,
+    configList = true, selectedConfig = true, configName = true, renameName = true,
+    flyActive = true, noclipActive = true, teamNick = true, freecamActive = true,
 }
 
 local function getConfigs()
@@ -2013,11 +2279,9 @@ local function duplicateConfig(name)
 end
 
 local deleteConfirm = { pending = nil, at = 0 }
-
 S.configList:set(getConfigs())
 
--- ==================== GUI ====================
-
+-- GUI
 local launch = function()
     if S.guiVisible:get() then
         Iris.Window({HubName.." "..Version})
@@ -2071,7 +2335,7 @@ local launch = function()
                 end
                 Iris.End()
 
-                Iris.Tree({"Silent Aim (Fire remote)"})
+                Iris.Tree({"Silent Aim (Fire + Bow + Double Barrel)"})
                 do
                     Iris.Checkbox({"Enable"}, { isChecked = S.silentAim })
                     if not isMobile then
@@ -2099,18 +2363,14 @@ local launch = function()
                     Iris.Checkbox({"Sound Enabled"}, { isChecked = S.silentAimSound })
                     Iris.InputText({"Sound ID"}, { text = S.silentAimSoundId })
                     Iris.SliderNum({"Sound Volume", 0.1, 0, 5}, { number = S.silentAimSoundVolume })
-                    if Iris.Button({"Test Sound"}).clicked() then
-                        playSilentAimSound()
-                    end
+                    if Iris.Button({"Test Sound"}).clicked() then playSilentAimSound() end
                 end
                 Iris.End()
 
                 Iris.Tree({"Trigger Bot (Fire remote)"})
                 do
                     Iris.Checkbox({"Enable"}, { isChecked = S.triggerBot })
-                    if not isMobile then
-                        Iris.InputText({"Key"}, { text = S.triggerBotKey })
-                    end
+                    if not isMobile then Iris.InputText({"Key"}, { text = S.triggerBotKey }) end
                     Iris.ComboArray({"Aim Part"}, { index = S.triggerBotPart }, {
                         "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
                         "LeftUpperArm", "LeftLowerArm", "LeftHand",
@@ -2148,7 +2408,7 @@ local launch = function()
                 Iris.Checkbox({"FOV Changer"}, { isChecked = S.fovEnabled })
                 Iris.SliderNum({"FOV Value", 1, 30, 120}, { number = S.fovValue })
 
-                if S.fovEnabled:get() then
+                if S.fovEnabled:get() and not fcRunning then
                     if Camera.FieldOfView ~= S.fovValue:get() then Camera.FieldOfView = S.fovValue:get() end
                 end
 
@@ -2164,7 +2424,7 @@ local launch = function()
                     end
                     Iris.SliderNum({"Transparency", 0.01, 0, 1}, { number = S.espXrayTransparency })
                     Iris.SliderNum({"Xray Distance", 10, 10, 5000}, { number = S.espXrayDistance })
-                    Iris.Text({"Walls transparent + highlights through walls"})
+                    Iris.Text({"Walls become semi-transparent"})
                 end
                 Iris.End()
 
@@ -2225,43 +2485,38 @@ local launch = function()
                 Iris.Tree({"Manage Team"})
                 do
                     Iris.InputText({"Player Nickname"}, { text = S.teamNick })
-
                     local function isInTeam(name)
                         for _, n in ipairs(S.teamPlayers:get()) do
                             if n == name then return true end
                         end
                         return false
                     end
-
                     if Iris.Button({"Add"}).clicked() then
                         local n = (S.teamNick:get() or ""):match("^%s*(.-)%s*$")
                         if n ~= "" and not isInTeam(n) then
-                            local newList = table.clone(S.teamPlayers:get())
+                            local newList = {}
+                            for _, v in ipairs(S.teamPlayers:get()) do table.insert(newList, v) end
                             table.insert(newList, n)
                             S.teamPlayers:set(newList)
                             updateESP()
                         end
                     end
-
                     if Iris.Button({"Remove"}).clicked() then
                         local n = (S.teamNick:get() or ""):match("^%s*(.-)%s*$")
                         if n ~= "" and isInTeam(n) then
-                            local newList = table.clone(S.teamPlayers:get())
-                            for i, name in ipairs(newList) do
-                                if name == n then table.remove(newList, i) break end
+                            local newList = {}
+                            for _, v in ipairs(S.teamPlayers:get()) do
+                                if v ~= n then table.insert(newList, v) end
                             end
                             S.teamPlayers:set(newList)
                             updateESP()
                         end
                     end
-
                     Iris.Separator()
-
                     if Iris.Button({"Clear Team"}).clicked() then
                         S.teamPlayers:set({})
                         updateESP()
                     end
-
                     if Iris.Button({"Remove Offline"}).clicked() then
                         local newList = {}
                         for _, n in ipairs(S.teamPlayers:get()) do
@@ -2270,7 +2525,6 @@ local launch = function()
                         S.teamPlayers:set(newList)
                         updateESP()
                     end
-
                     local cur = S.teamPlayers:get()
                     Iris.Text({"Current Teammates (" .. tostring(#cur) .. "):"})
                     if #cur == 0 then
@@ -2298,7 +2552,6 @@ local launch = function()
                     Iris.ComboArray({"Zoom Mode"}, { index = S.zoomMode }, { "Hold", "Toggle" })
                 end
                 Iris.SliderNum({"Zoom Amount", 1, 10, 120}, { number = S.zoomAmount })
-
                 Iris.Checkbox({"Jump Limiter"}, { isChecked = S.disableJumpLimiter })
                 Iris.Checkbox({"Footsteps"}, { isChecked = S.disableFootsteps })
 
@@ -2340,6 +2593,25 @@ local launch = function()
                     Iris.Text({"Walk through walls"})
                 end
                 Iris.End()
+
+                Iris.Tree({"Freecam"})
+                do
+                    Iris.Checkbox({"Enable"}, { isChecked = S.freecamEnabled })
+                    if not isMobile then
+                        Iris.InputText({"Key"}, { text = S.freecamKey })
+                        Iris.ComboArray({"Mode"}, { index = S.freecamMode }, { "Toggle", "Hold" })
+                    end
+                    Iris.Text({"WASD/QE/Up/Down: move | Shift: slow | Mouse: pan"})
+                end
+                Iris.End()
+
+                Iris.Tree({"Inventory Buttons"})
+                do
+                    Iris.Checkbox({"Drop All (slots 1-30)"}, { isChecked = S.dropAllButton })
+                    Iris.Checkbox({"Drop Inventory (slots 7-24)"}, { isChecked = S.dropInvButton })
+                    Iris.Text({"Creates buttons near SortMine"})
+                end
+                Iris.End()
             end
             Iris.End()
 
@@ -2351,62 +2623,44 @@ local launch = function()
                     local n = S.configName:get()
                     if n and n ~= "" then saveConfig(n) end
                 end
-                if Iris.Button({"Refresh"}).clicked() then
-                    S.configList:set(getConfigs())
-                end
+                if Iris.Button({"Refresh"}).clicked() then S.configList:set(getConfigs()) end
                 Iris.End()
 
                 Iris.Separator()
                 Iris.Text({"--- Load Config ---"})
-
                 local list = S.configList:get()
                 local combo = Iris.ComboArray({"Available Configs"}, { index = S.selectedConfig }, list)
-                local comboClosed = combo.closed()
-
-                if comboClosed then
+                if combo.closed() then
                     local sel = S.selectedConfig:get()
-                    if sel and sel ~= "" then
-                        loadConfig(sel)
-                    end
+                    if sel and sel ~= "" then loadConfig(sel) end
                 end
 
                 Iris.Separator()
                 Iris.Text({"--- Manage Selected ---"})
-
                 local sel = S.selectedConfig:get()
                 local hasSel = sel and sel ~= "" and configExists(sel)
-
                 if not hasSel then
                     Iris.Text({"No config selected"})
                 else
                     Iris.Text({"Selected: " .. sel})
-
                     Iris.InputText({"Rename To"}, { text = S.renameName })
                     Iris.SameLine()
                     if Iris.Button({"Rename"}).clicked() then
                         local newName = S.renameName:get()
                         if newName and newName ~= "" and newName ~= sel then
-                            if renameConfig(sel, newName) then
-                                S.renameName:set("")
-                            end
+                            if renameConfig(sel, newName) then S.renameName:set("") end
                         end
                     end
-                    if Iris.Button({"Duplicate"}).clicked() then
-                        duplicateConfig(sel)
-                    end
+                    if Iris.Button({"Duplicate"}).clicked() then duplicateConfig(sel) end
                     Iris.End()
-
                     Iris.Separator()
-
                     local now = os.clock()
                     local isPending = deleteConfirm.pending == sel and (now - deleteConfirm.at) < 3
-
                     if isPending then
                         Iris.PushConfig({ TextColor = Color3.fromRGB(255, 200, 50) })
                         Iris.Text({"Click again to confirm delete"})
                         Iris.PopConfig()
                     end
-
                     if Iris.Button({isPending and "Confirm Delete" or "Delete"}).clicked() then
                         if isPending then
                             deleteConfig(sel)
@@ -2418,7 +2672,6 @@ local launch = function()
                         end
                     end
                 end
-
                 Iris.Separator()
                 Iris.Text({"Total: " .. tostring(#list) .. " config(s)"})
             end
@@ -2431,15 +2684,11 @@ local launch = function()
                     local sel = S.theme:get()
                     if sel and Themes[sel] then Iris.UpdateGlobalConfig(Themes[sel]) end
                 end
-
                 Iris.Checkbox({"Custom Cursor"}, { isChecked = S.cursorEnabled })
                 Iris.ComboArray({"Cursor Style"}, { index = S.cursorStyle }, { "Crosshair", "Dot" })
                 Iris.InputColor3({"Cursor Color"}, { color = S.cursorColor })
                 Iris.SliderNum({"Cursor Size", 1, 1, 20}, { number = S.cursorSize })
-
-                if not isMobile then
-                    Iris.InputText({"Toggle Key"}, { text = S.toggleKey })
-                end
+                if not isMobile then Iris.InputText({"Toggle Key"}, { text = S.toggleKey }) end
                 Iris.Checkbox({"Show Watermark"}, { isChecked = S.watermarkVisible })
                 Iris.Separator()
                 if Iris.Button({"Apply Toggle Key"}).clicked() then
@@ -2462,14 +2711,29 @@ local launch = function()
     end
 
     if S.watermarkVisible:get() then
-        Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(340, 760)), position = Iris.State(Vector2.new(20, 20)) })
+        Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(360, 820)), position = Iris.State(Vector2.new(20, 20)) })
         do
+            Iris.Text({HubName .. " " .. Version})
+            Iris.Separator()
+
             Iris.Text({"--- Status ---"})
-            Iris.PushConfig({ TextColor = FireRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = FireRemote and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Fire Remote: " .. (FireRemote and "OK" or "MISSING")})
             Iris.PopConfig()
-            Iris.PushConfig({ TextColor = HitRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = HitRemote and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Hit Remote: " .. (HitRemote and "OK" or "MISSING")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = BowFire and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Bow Remote: " .. (BowFire and "OK" or "MISSING")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = DoubleBarrelFire and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Double Barrel Fire: " .. (DoubleBarrelFire and "OK" or "MISSING")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = DoubleBarrelHit and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Double Barrel Hit: " .. (DoubleBarrelHit and "OK" or "MISSING")})
+            Iris.PopConfig()
+            Iris.PushConfig({ TextColor = SwingRemote and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Swing Remote: " .. (SwingRemote and "OK" or "MISSING")})
             Iris.PopConfig()
             local ping = getPingSeconds() * 1000
             Iris.Text({string.format("Ping: %.0fms (one-way %.0fms)", ping, ping * 0.5)})
@@ -2478,12 +2742,12 @@ local launch = function()
             Iris.Separator()
             Iris.Text({"--- Ballistics ---"})
             Iris.Text({"Bullet Speed: " .. tostring(BULLET_SPEED) .. " studs/s"})
-            Iris.Text({"Gravity: " .. tostring(GRAVITY)})
-            Iris.Text({"Gravity Comp: " .. (USE_GRAVITY_COMP and "ON" or "OFF")})
+            Iris.Text({"Bow Speed: " .. tostring(BOW_SPEED) .. " studs/s"})
+            Iris.Text({"Bow Gravity: " .. tostring(BOW_GRAVITY)})
 
             Iris.Separator()
             Iris.Text({"--- Aimbot ---"})
-            Iris.PushConfig({ TextColor = S.aimbot:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.aimbot:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Enabled [" .. S.aimbotKey:get() .. "]: " .. (S.aimbot:get() and "ON" or "OFF")})
             Iris.PopConfig()
             Iris.Text({"  Mode: " .. S.aimbotMode:get() .. " | Part: " .. S.aimPart:get()})
@@ -2494,22 +2758,23 @@ local launch = function()
 
             Iris.Separator()
             Iris.Text({"--- Silent Aim ---"})
-            Iris.PushConfig({ TextColor = S.silentAim:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.silentAim:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Enabled [" .. S.silentAimKey:get() .. "]: " .. (S.silentAim:get() and "ON" or "OFF")})
             Iris.PopConfig()
+            Iris.Text({"  Weapon: " .. tostring(getEquippedWeaponType() or "none")})
             Iris.Text({"  Mode: " .. S.silentAimMode:get() .. " | Part: " .. S.silentAimPart:get()})
             Iris.Text({"  FOV: " .. tostring(S.silentAimFov:get()) .. " | Max Dist: " .. tostring(S.silentAimMaxDistance:get())})
             Iris.Text({"  Auto Fire: " .. (S.silentAimAutoFire:get() and "ON" or "OFF") .. " | Rate: " .. tostring(S.silentAimFireRate:get()) .. " shots/s"})
             Iris.Text({"  Seed: " .. tostring(S.silentAimSeed:get())})
             Iris.Text({"  Prediction: " .. S.silentAimPrediction:get() .. (S.silentAimPrediction:get() == "manual" and (" | Time: " .. tostring(S.silentAimPredictionTime:get()) .. "s") or "")})
             Iris.Text({"  Team Check: " .. (S.silentAimTeamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.silentAimWallCheck:get() and "ON" or "OFF")})
-            Iris.PushConfig({ TextColor = S.silentAimSound:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.silentAimSound:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"  Sound: " .. (S.silentAimSound:get() and ("ON (" .. tostring(S.silentAimSoundId:get()) .. ")") or "OFF")})
             Iris.PopConfig()
 
             Iris.Separator()
             Iris.Text({"--- Trigger Bot ---"})
-            Iris.PushConfig({ TextColor = S.triggerBot:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.triggerBot:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Enabled [" .. S.triggerBotKey:get() .. "]: " .. (S.triggerBot:get() and "ON" or "OFF")})
             Iris.PopConfig()
             Iris.Text({"  Part: " .. S.triggerBotPart:get() .. " | FOV: " .. tostring(S.triggerBotFov:get())})
@@ -2519,115 +2784,101 @@ local launch = function()
 
             Iris.Separator()
             Iris.Text({"--- Ray Visualizer ---"})
-            Iris.PushConfig({ TextColor = S.showRay:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.showRay:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Show Ray: " .. (S.showRay:get() and "ON" or "OFF")})
             Iris.PopConfig()
+            local rc = S.rayColor:get()
             Iris.Text({"  Duration: " .. tostring(S.rayLength:get()) .. "s"})
-            Iris.Text({"  Color: " .. tostring(S.rayColor:get())})
+            Iris.Text({string.format("  Color: RGB(%d, %d, %d)", math.floor(rc.R * 255), math.floor(rc.G * 255), math.floor(rc.B * 255))})
 
             Iris.Separator()
             Iris.Text({"--- Auto Farm ---"})
-            Iris.PushConfig({ TextColor = S.autoFarm:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.autoFarm:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Enabled: " .. (S.autoFarm:get() and "ON" or "OFF")})
             Iris.PopConfig()
             Iris.Text({"  Max Dist: " .. tostring(S.autoFarmDistance:get())})
             Iris.Text({"  Delay: " .. string.format("%.2fs", S.autoFarmDelay:get())})
-            Iris.PushConfig({ TextColor = SwingRemote and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Swing Remote: " .. (SwingRemote and "OK" or "MISSING")})
+            Iris.Text({"  Show Target: " .. (S.autoFarmShowTarget:get() and "ON" or "OFF")})
+
+            Iris.Separator()
+            Iris.Text({"--- ESP Players ---"})
+            Iris.PushConfig({ TextColor = S.espPlayers:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Players ESP: " .. (S.espPlayers:get() and "ON" or "OFF")})
             Iris.PopConfig()
+            Iris.Text({"  Max Distance: " .. tostring(S.espMaxDistance:get())})
+            Iris.Text({"  Box: " .. (S.espBox:get() and "ON" or "OFF") .. " | Skel: " .. (S.espSkeleton:get() and "ON" or "OFF")})
+            Iris.Text({"  Tracers: " .. (S.espTracers:get() and "ON" or "OFF") .. " | Origin: " .. S.espTracerOrigin:get()})
+            Iris.Text({"  Name: " .. (S.espName:get() and "ON" or "OFF") .. " | Weapon: " .. (S.espWeapon:get() and "ON" or "OFF")})
+            Iris.Text({"  Health: " .. (S.espHealth:get() and "ON" or "OFF") .. " | Dist: " .. (S.espDistance:get() and "ON" or "OFF")})
+            Iris.Text({"  Team Count: " .. tostring(#S.teamPlayers:get())})
+
+            Iris.Separator()
+            Iris.Text({"--- Xray ---"})
+            Iris.PushConfig({ TextColor = S.espXray:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Enabled [" .. S.espXrayKey:get() .. "]: " .. (S.espXray:get() and "ON" or "OFF")})
+            Iris.PopConfig()
+            Iris.Text({"  Mode: " .. S.espXrayMode:get() .. " | Transparency: " .. tostring(S.espXrayTransparency:get())})
+            Iris.Text({"  Xray Distance: " .. tostring(S.espXrayDistance:get())})
 
             Iris.Separator()
             Iris.Text({"--- Resource ESP ---"})
-            Iris.PushConfig({ TextColor = S.espResources:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.espResources:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Enabled: " .. (S.espResources:get() and "ON" or "OFF")})
             Iris.PopConfig()
             Iris.Text({"  Box: " .. (S.espResBox:get() and "ON" or "OFF") .. " | Name: " .. (S.espResName:get() and "ON" or "OFF") .. " | Dist: " .. (S.espResDistance:get() and "ON" or "OFF")})
             Iris.Text({"  Highlight: " .. (S.espResHighlight:get() and "ON" or "OFF")})
-            Iris.Text({"  Max Dist: " .. tostring(S.espResMaxDistance:get())})
-
-            Iris.Separator()
-            Iris.Text({"--- ESP ---"})
-            Iris.PushConfig({ TextColor = S.espPlayers:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Players ESP: " .. (S.espPlayers:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.Text({"  Box: " .. (S.espBox:get() and "ON" or "OFF") .. " | Skel: " .. (S.espSkeleton:get() and "ON" or "OFF")})
-            Iris.Text({"  Tracers: " .. (S.espTracers:get() and "ON" or "OFF") .. " | Origin: " .. S.espTracerOrigin:get()})
-            Iris.Text({"  Name: " .. (S.espName:get() and "ON" or "OFF") .. " | Weapon: " .. (S.espWeapon:get() and "ON" or "OFF") .. " | Hp: " .. (S.espHealth:get() and "ON" or "OFF") .. " | Dist: " .. (S.espDistance:get() and "ON" or "OFF")})
-            Iris.Text({"  Max Dist: " .. tostring(S.espMaxDistance:get())})
-
-            local xrayPerm = S.espXray:get()
-            local xrayActiveNow
-            if isMobile then
-                xrayActiveNow = xrayPerm
-            else
-                xrayActiveNow = xrayPerm and (S.espXrayMode:get() == "Toggle" and xrayToggled or xrayHeld)
-            end
-            local xrayCol = xrayActiveNow and Color3.fromRGB(0,255,0) or (xrayPerm and Color3.fromRGB(255,255,0) or Color3.fromRGB(255,50,50))
-            Iris.PushConfig({ TextColor = xrayCol })
-            Iris.Text({"  Xray [" .. S.espXrayKey:get() .. "] (" .. S.espXrayMode:get() .. "): " .. (xrayActiveNow and ("ON (" .. tostring(S.espXrayDistance:get()) .. "m)") or (xrayPerm and "READY" or "OFF"))})
-            Iris.PopConfig()
-            Iris.Text({"  Team Count: " .. tostring(#S.teamPlayers:get())})
+            Iris.Text({"  HL Fill: " .. tostring(S.espResHighlightFillTransparency:get()) .. " | HL Outline: " .. tostring(S.espResHighlightOutlineTransparency:get())})
+            Iris.Text({"  Max Distance: " .. tostring(S.espResMaxDistance:get())})
 
             Iris.Separator()
             Iris.Text({"--- Lighting & Camera ---"})
-            Iris.PushConfig({ TextColor = S.fullbright:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.fullbright:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Fullbright: " .. (S.fullbright:get() and "ON" or "OFF")})
             Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.noFog:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.noFog:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"No Fog: " .. (S.noFog:get() and "ON" or "OFF")})
             Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.fovEnabled:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.fovEnabled:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"FOV Changer: " .. (S.fovEnabled:get() and ("ON (" .. tostring(S.fovValue:get()) .. ")") or "OFF")})
             Iris.PopConfig()
-
-            local zoomPerm = S.zoomEnabled:get()
-            local zoomActiveNow
-            if isMobile then
-                zoomActiveNow = zoomPerm
-            else
-                zoomActiveNow = zoomPerm and (S.zoomMode:get() == "Toggle" and zoomToggled or zoomHeld)
-            end
-            local zoomCol = zoomActiveNow and Color3.fromRGB(0,255,0) or (zoomPerm and Color3.fromRGB(255,255,0) or Color3.fromRGB(255,50,50))
-            Iris.PushConfig({ TextColor = zoomCol })
-            Iris.Text({"Zoom [" .. S.zoomKey:get() .. "] (" .. S.zoomMode:get() .. "): " .. (zoomActiveNow and ("ON (" .. tostring(S.zoomAmount:get()) .. ")") or (zoomPerm and "READY" or "OFF"))})
+            Iris.PushConfig({ TextColor = S.zoomEnabled:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            Iris.Text({"Zoom [" .. S.zoomKey:get() .. "]: " .. (S.zoomEnabled:get() and ("ON (" .. tostring(S.zoomAmount:get()) .. ")") or "OFF")})
             Iris.PopConfig()
-
-            Iris.PushConfig({ TextColor = S.longNeck:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.longNeck:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Long Neck: " .. (S.longNeck:get() and ("ON (" .. tostring(S.longNeckHeight:get()) .. ")") or "OFF")})
             Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.disableJumpLimiter:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.disableJumpLimiter:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Jump Limiter: " .. (S.disableJumpLimiter:get() and "OFF" or "ACTIVE")})
             Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.disableFootsteps:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
+            Iris.PushConfig({ TextColor = S.disableFootsteps:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
             Iris.Text({"Footsteps: " .. (S.disableFootsteps:get() and "OFF" or "ACTIVE")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.cursorEnabled:get() and Color3.fromRGB(0,255,0) or Color3.fromRGB(255,50,50) })
-            Iris.Text({"Cursor: " .. (S.cursorEnabled:get() and "ON" or "OFF")})
             Iris.PopConfig()
 
             Iris.Separator()
             Iris.Text({"--- Movement ---"})
             local flyPerm = S.flyEnabled:get()
             local flyOn = flyPerm and S.flyActive:get()
-            local flyCol = flyOn and Color3.fromRGB(0,255,0) or (flyPerm and Color3.fromRGB(255,255,0) or Color3.fromRGB(255,50,50))
+            local flyCol = flyOn and Color3.fromRGB(0, 255, 0) or (flyPerm and Color3.fromRGB(255, 255, 0) or Color3.fromRGB(255, 50, 50))
             Iris.PushConfig({ TextColor = flyCol })
-            Iris.Text({"Fly [" .. S.flyKey:get() .. "] (" .. S.flyMode:get() .. "): " .. (flyOn and ("ON (" .. tostring(S.flySpeed:get()) .. ")") or (flyPerm and "READY" or "OFF"))})
+            Iris.Text({"Fly [" .. S.flyKey:get() .. "]: " .. (flyOn and ("ON (" .. tostring(S.flySpeed:get()) .. ")") or (flyPerm and "READY" or "OFF"))})
             Iris.PopConfig()
+            Iris.Text({"  Mode: " .. S.flyMode:get()})
 
             local ncPerm = S.noclipEnabled:get()
             local ncOn = ncPerm and S.noclipActive:get()
-            local ncCol = ncOn and Color3.fromRGB(0,255,0) or (ncPerm and Color3.fromRGB(255,255,0) or Color3.fromRGB(255,50,50))
+            local ncCol = ncOn and Color3.fromRGB(0, 255, 0) or (ncPerm and Color3.fromRGB(255, 255, 0) or Color3.fromRGB(255, 50, 50))
             Iris.PushConfig({ TextColor = ncCol })
-            Iris.Text({"Noclip [" .. S.noclipKey:get() .. "] (" .. S.noclipMode:get() .. "): " .. (ncOn and "ON" or (ncPerm and "READY" or "OFF"))})
+            Iris.Text({"Noclip [" .. S.noclipKey:get() .. "]: " .. (ncOn and "ON" or (ncPerm and "READY" or "OFF"))})
             Iris.PopConfig()
+            Iris.Text({"  Mode: " .. S.noclipMode:get()})
 
             Iris.Separator()
             Iris.Text({"--- Settings ---"})
             Iris.Text({"Theme: " .. S.theme:get()})
-            Iris.Text({"Cursor: " .. S.cursorStyle:get() .. " | Size: " .. tostring(S.cursorSize:get())})
+            Iris.Text({"Cursor: " .. S.cursorStyle:get() .. " | Size: " .. tostring(S.cursorSize:get()) .. " | Enabled: " .. (S.cursorEnabled:get() and "ON" or "OFF")})
             Iris.Text({"Toggle Key: " .. S.toggleKey:get()})
-            Iris.Text({"Config: " .. S.configName:get()})
-            Iris.Text({"UI Visible: " .. (S.guiVisible:get() and "ON" or "OFF")})
+            Iris.Text({"Config: " .. S.configName:get() .. " (" .. tostring(#S.configList:get()) .. " saved)"})
+            Iris.Text({"GUI Visible: " .. (S.guiVisible:get() and "ON" or "OFF")})
         end
         Iris.End()
     end
