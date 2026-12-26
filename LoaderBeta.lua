@@ -1,3 +1,27 @@
+if getgenv().BismuthLoaded or getgenv().BismuthGuiUnloaded then
+    if type(getgenv().BismuthUnload) == "function" then
+        pcall(getgenv().BismuthUnload)
+    end
+    getgenv().BismuthLoaded = false
+    getgenv().BismuthGuiUnloaded = false
+    getgenv().BismuthUnload = nil
+    pcall(function()
+        local rs = game:GetService("RunService")
+        rs:UnbindFromRenderStep("BismuthAimbot")
+        rs:UnbindFromRenderStep("Freecam")
+        local cas = game:GetService("ContextActionService")
+        pcall(function() cas:UnbindAction("FreecamKeyboard") end)
+        pcall(function() cas:UnbindAction("FreecamMousePan") end)
+        for _, obj in ipairs(game:GetService("CoreGui"):GetChildren()) do
+            if obj:IsA("ScreenGui") and type(obj.Name) == "string" and obj.Name:lower():find("iris") then
+                obj:Destroy()
+            end
+        end
+    end)
+end
+getgenv().BismuthLoaded = true
+getgenv().BismuthGuiUnloaded = false
+
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
@@ -8,7 +32,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
 
-local Version = "2.0.1 Beta Private"
+local Version = "2.0.2 Beta Private"
 local HubName = "Bismuth"
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
@@ -50,7 +74,7 @@ do
         for _, func in pairs(cheat.connections.heartbeats) do func(delta) end
     end)
 
-    local connection1 = RunService.RenderStepped:Connect(function(deltfa)
+    local connection1 = RunService.RenderStepped:Connect(function(delta)
         for _, func in pairs(cheat.connections.renderstepped) do func(delta) end
     end)
 
@@ -1156,7 +1180,13 @@ end
 local dropAllBtn, dropAllConn = nil, nil
 local dropInvBtn, dropInvConn = nil, nil
 
+local guiUnloaded = false
+
+local inputConnections = {}
+
 local function unloadGui()
+    if getgenv().BismuthGuiUnloaded then return end
+    getgenv().BismuthGuiUnloaded = true
     if Iris and Iris.Shutdown then pcall(Iris.Shutdown) end
     if fcRunning then StopFreecam() end
     S.freecamActive:set(false)
@@ -1214,8 +1244,18 @@ local function unloadGui()
             Lighting.OutdoorAmbient = getgenv().Light_Original.OutdoorAmbient
         end)
     end
+    for _, conn in ipairs(inputConnections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(inputConnections)
+    pcall(function() RunService:UnbindFromRenderStep("Freecam") end)
+    getgenv().BismuthLoaded = false
+    getgenv().BismuthGuiUnloaded = false
+    if getgenv().BismuthUnload == unloadGui then
+        getgenv().BismuthUnload = nil
+    end
 end
-
+getgenv().BismuthUnload = unloadGui
 -- CURSOR
 local cursorH = cheat.utility.new_drawing("Line", {Thickness = 2, Visible = false})
 local cursorV = cheat.utility.new_drawing("Line", {Thickness = 2, Visible = false})
@@ -1697,7 +1737,7 @@ cheat.utility.new_renderstepped(function()
 end)
 
 -- INPUT
-local inputConnections = {}
+
 local function trackConnection(conn) table.insert(inputConnections, conn) return conn end
 
 local function getInputKey(input, keyString)
@@ -2284,7 +2324,7 @@ S.configList:set(getConfigs())
 -- GUI
 local launch = function()
     if S.guiVisible:get() then
-        Iris.Window({HubName.." "..Version})
+        Iris.Window({HubName.." "..Version}, { isOpened = S.guiVisible })
         do
             Iris.CollapsingHeader({"Main"})
             do
@@ -2710,6 +2750,12 @@ local launch = function()
         Iris.End()
     end
 
+    if mainWindow and mainWindow.closed and mainWindow.closed() then
+        S.guiVisible:set(false)
+        S.watermarkVisible:set(false)
+        task.defer(unloadGui)
+    end
+
     if S.watermarkVisible:get() then
         Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(360, 820)), position = Iris.State(Vector2.new(20, 20)) })
         do
@@ -2883,5 +2929,19 @@ local launch = function()
         Iris.End()
     end
 end
+
+local _closeWatcherFired = false
+local _wasGuiVisible = S.guiVisible:get()
+Iris:Connect(function()
+    local nowVis = S.guiVisible:get()
+    if _wasGuiVisible and not nowVis and not _closeWatcherFired then
+        _closeWatcherFired = true
+        task.defer(function()
+            S.watermarkVisible:set(false)
+            unloadGui()
+        end)
+    end
+    _wasGuiVisible = nowVis
+end)
 
 Iris:Connect(launch)
