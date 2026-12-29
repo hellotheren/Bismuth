@@ -2550,9 +2550,8 @@ S.configList:set(getConfigs())
 
 -- GUI
 local launch = function()
-    local mainWindow = nil
     if S.guiVisible:get() then
-        mainWindow = Iris.Window({HubName.." "..Version}, { isOpened = S.guiVisible })
+        Iris.Window({HubName.." "..Version}, { isOpened = S.guiVisible })
         do
             Iris.CollapsingHeader({"Changelogs"})
             do
@@ -2562,7 +2561,6 @@ local launch = function()
                 Iris.Text({"- Added Drop To Floor (Misc)"})
                 Iris.Text({"- Added Disable Animate (Misc)"})
                 Iris.Text({"- Added Animation Loader (Misc)"})
-                Iris.Text({"- Fixed GUI Bugs (GUI)"})
             end
             Iris.End()
 
@@ -2571,17 +2569,15 @@ local launch = function()
                 local discord = Iris.Button({"Discord"})
                 if discord.clicked() then
                     setclipboard("https://discord.gg/gpKfZqnpnp")
-                    task.spawn(function()
-                        request({
-                            Url = 'http://127.0.0.1:6463/rpc?v=1',
-                            Method = 'POST',
-                            Headers = {['Content-Type'] = 'application/json', Origin = 'https://discord.com'},
-                            Body = HttpService:JSONEncode({
-                                cmd = 'INVITE_BROWSER', nonce = HttpService:GenerateGUID(false),
-                                args = {code = "gpKfZqnpnp"}
-                            })
+                    request({
+                        Url = 'http://127.0.0.1:6463/rpc?v=1',
+                        Method = 'POST',
+                        Headers = {['Content-Type'] = 'application/json', Origin = 'https://discord.com'},
+                        Body = HttpService:JSONEncode({
+                            cmd = 'INVITE_BROWSER', nonce = HttpService:GenerateGUID(false),
+                            args = {code = "gpKfZqnpnp"}
                         })
-                    end)
+                    })
                 end
                 Iris.Text({"Current Version : "..Version})
                 Iris.Text({"Credits : kirilldk20"})
@@ -2857,7 +2853,7 @@ local launch = function()
                     Iris.Checkbox({"Overlay"}, { isChecked = S.animLoaderOverlay })
 
                     if Iris.Button({"Play Animation"}).clicked() then
-                        task.spawn(loadCustomAnimation)
+                        loadCustomAnimation()
                     end
                     if Iris.Button({"Stop Animation"}).clicked() then
                         stopCustomAnimation()
