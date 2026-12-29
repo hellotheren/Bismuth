@@ -7,12 +7,12 @@ if getgenv().BismuthLoaded or getgenv().BismuthGuiUnloaded then
 end
 getgenv().BismuthLoaded = true
 getgenv().BismuthGuiUnloaded = false
-
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local ImGui = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/imgui.luau"))()
 ImGui.Init({
     RenderMode = "Drawing",
     Font = "Monospace",
-    FontSize = 16,
+    FontSize = if not isMobile then 16 else 10 end,
 })
 
 local Players = game:GetService("Players")
@@ -27,7 +27,7 @@ local SoundService = game:GetService("SoundService")
 local ContextActionService = game:GetService("ContextActionService")
 
 local Version = "2.1 Beta Private"
-local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
 
 local cheat = {
     connections = { heartbeats = {}, renderstepped = {} },
