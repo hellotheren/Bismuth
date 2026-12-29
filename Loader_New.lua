@@ -549,10 +549,10 @@ ImGui.OnFrame(function()
         -- ---- ESP ----
         if ImGui.BeginTabItem("ESP") then
             checkbox("Players ESP", "espPlayers")
-            slider("Max Distance", "espMaxDistance", 50, 2000)
+            slider("Max Distance", "espMaxDistance", 50, 5000)
             checkbox("Xray", "espXray")
             inputText("Xray Key", "espXrayKey")
-            slider("Xray Distance", "espXrayDistance", 50, 2000)
+            slider("Xray Distance", "espXrayDistance", 50, 5000)
             slider("Xray Transparency", "espXrayTransparency", 0, 1)
             combo("Xray Mode", "espXrayMode", { "Hold", "Toggle" })
             checkbox("Box", "espBox")
@@ -701,16 +701,18 @@ ImGui.OnFrame(function()
         if ImGui.BeginTabItem("Configs") then
             inputText("Config Name", "configName")
 
+            button("Load Config", function()
+                local name = (S.configName ~= "" and S.configName) or "default"
+                if loadConfig then loadConfig(name) end
+            end)
+
             button("Save Config", function()
                 local name = (S.configName ~= "" and S.configName) or "default"
                 if saveConfig then saveConfig(name) end
                 if getConfigs then S.configList = getConfigs() end
             end)
 
-            button("Load Config", function()
-                local name = (S.configName ~= "" and S.configName) or "default"
-                if loadConfig then loadConfig(name) end
-            end)
+            
 
             button("Refresh List", function()
                 if getConfigs then S.configList = getConfigs() end
