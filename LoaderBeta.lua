@@ -32,7 +32,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
 
-local Version = "2.0.3 Beta Private"
+local Version = "2.0.2 Beta Private"
 local HubName = "Bismuth"
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
@@ -2379,7 +2379,7 @@ local function handleDropButton(container, name, text, slotRange, state, current
             pcall(function()
                 InventoryAction:FireServer("drop", i)
             end)
-            task.wait(0.15  )
+            task.wait(0.15 )
         end
     end)
 
@@ -2393,7 +2393,7 @@ end
 cheat.utility.new_renderstepped(function()
     local container = findInventoryContainer()
     dropAllBtn, dropAllConn = handleDropButton(container, "BismuthDropAll", "DROP ALL", {1, 30}, S.dropAllButton, dropAllBtn, dropAllConn, 1)
-    dropInvBtn, dropInvConn = handleDropButton(container, "BismuthDropInv", "DROP INV", {7, 24}, S.dropInvButton, dropInvBtn, dropInvConn, 2)
+    dropInvBtn, dropInvConn = handleDropButton(container, "BismuthDropInv", "DROP INV", {7, 30}, S.dropInvButton, dropInvBtn, dropInvConn, 2)
     updateLighting()
     updateJumpLimiter()
     updateFootsteps()
