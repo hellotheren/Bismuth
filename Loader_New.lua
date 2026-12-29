@@ -575,6 +575,56 @@ ImGui.OnFrame(function()
             ImGui.EndTabItem()
         end
 
+                -- ---- Team ----
+                if ImGui.BeginTabItem("Team") then
+                    inputText("Player Name", "teamNick")
+        
+                    button("Add to Team", function()
+                        local n = S.teamNick
+                        if n and n ~= "" then
+                            local exists = false
+                            for _, v in ipairs(S.teamPlayers) do
+                                if v == n then exists = true break end
+                            end
+                            if not exists then table.insert(S.teamPlayers, n) end
+                            S.teamNick = ""
+                        end
+                    end)
+        
+                    button("Add LocalPlayer", function()
+                        local n = LocalPlayer.Name
+                        local exists = false
+                        for _, v in ipairs(S.teamPlayers) do
+                            if v == n then exists = true break end
+                        end
+                        if not exists then table.insert(S.teamPlayers, n) end
+                    end)
+        
+                    button("Clear Team", function()
+                        table.clear(S.teamPlayers)
+                    end)
+        
+                    colorEdit("Team Color", "teamColor")
+                    checkbox("Team Check (Aimbot)", "teamCheck")
+                    checkbox("Team Check (Silent)", "silentAimTeamCheck")
+                    checkbox("Team Check (Trigger)", "triggerBotTeamCheck")
+        
+                    if S.teamPlayers and #S.teamPlayers > 0 then
+                        for _, name in ipairs(S.teamPlayers) do
+                            button("Remove " .. name, function()
+                                for idx, v in ipairs(S.teamPlayers) do
+                                    if v == name then
+                                        table.remove(S.teamPlayers, idx)
+                                        break
+                                    end
+                                end
+                            end)
+                        end
+                    end
+        
+                    ImGui.EndTabItem()
+                end
+
         -- ---- Resources ----
         if ImGui.BeginTabItem("Resources") then
             checkbox("Resource ESP", "espResources")
