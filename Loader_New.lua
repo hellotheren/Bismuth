@@ -26,7 +26,7 @@ local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
 local ContextActionService = game:GetService("ContextActionService")
 
-local Version = "2.1 Private"
+local Version = "2.1 Beta Private"
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local cheat = {
@@ -446,6 +446,11 @@ ImGui.OnFrame(function()
     if ImGui.BeginTabBar("BismuthTabs") then
          -- ---- Changelogs ----
          if ImGui.BeginTabItem("Changelogs") then
+            text("Bismuth 2.1 Private")
+            text(" - Fixed UI Bugs")
+            text(" - Released")
+            text(" - And Something New Things Added")
+            text("")
             text("Bismuth 2.0.3 Beta Private")
             text(" - UI ported to imgui-roblox")
             text(" - Removed custom cursor")
@@ -2888,4 +2893,3 @@ local function unloadGui()
     end
 end
 getgenv().BismuthUnload = unloadGui
-
