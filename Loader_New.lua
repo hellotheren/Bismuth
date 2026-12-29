@@ -485,7 +485,7 @@ ImGui.OnFrame(function()
             combo("Prediction", "aimbotPrediction", { "auto", "manual" })
             slider("Prediction Time", "aimbotPredictionTime", 0, 1)
             combo("Mode", "aimbotMode", { "Hold", "Toggle" })
-            slider("Max Distance", "aimbotMaxDistance", 50, 2000)
+            slider("Max Distance", "aimbotMaxDistance", 10, 2000)
             ImGui.EndTabItem()
         end
 
@@ -508,7 +508,7 @@ ImGui.OnFrame(function()
             combo("Prediction", "silentAimPrediction", { "auto", "manual" })
             slider("Prediction Time", "silentAimPredictionTime", 0, 1)
             checkbox("Sound", "silentAimSound")
-            slider("Sound Volume", "silentAimSoundVolume", 0, 2)
+            slider("Sound Volume", "silentAimSoundVolume", 0, 5)
             ImGui.EndTabItem()
         end
 
