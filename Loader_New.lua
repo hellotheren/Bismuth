@@ -90,6 +90,10 @@ end
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
+if not getgenv().BismuthDefaultFov then
+    getgenv().BismuthDefaultFov = Camera and Camera.FieldOfView or 70
+end
+
 if not getgenv().Light_Original then
     getgenv().Light_Original = {
         FogEnd = Lighting.FogEnd, FogStart = Lighting.FogStart,
@@ -508,6 +512,7 @@ ImGui.OnFrame(function()
             combo("Prediction", "silentAimPrediction", { "auto", "manual" })
             slider("Prediction Time", "silentAimPredictionTime", 0, 1)
             checkbox("Sound", "silentAimSound")
+            inputText("Sound ID", "silentAimSoundId")
             slider("Sound Volume", "silentAimSoundVolume", 0, 5)
             ImGui.EndTabItem()
         end
@@ -551,14 +556,14 @@ ImGui.OnFrame(function()
             slider("Xray Transparency", "espXrayTransparency", 0, 1)
             combo("Xray Mode", "espXrayMode", { "Hold", "Toggle" })
             checkbox("Box", "espBox")
-            colorEdit("Box Color", "espBoxColor")
             checkbox("Box Use ESP Color", "espBoxUseESP")
+            colorEdit("Box Color", "espBoxColor")
             checkbox("Skeleton", "espSkeleton")
-            colorEdit("Skeleton Color", "espSkeletonColor")
             checkbox("Skeleton Use ESP Color", "espSkeletonUseESP")
+            colorEdit("Skeleton Color", "espSkeletonColor")
             checkbox("Tracers", "espTracers")
-            colorEdit("Tracer Color", "espTracerColor")
             checkbox("Tracer Use ESP Color", "espTracerUseESP")
+            colorEdit("Tracer Color", "espTracerColor")
             combo("Tracer Origin", "espTracerOrigin", { "Bottom", "Center" })
             checkbox("Name", "espName")
             checkbox("Weapon", "espWeapon")
@@ -947,6 +952,7 @@ local function sendBowFire(origin, direction)
     local claim = { o = origin, t = serverTime }
     pcall(function() BowFire:FireServer(dir, 1, 0, claim) end)
     drawBowArrowVisual(origin, dir, 300)
+    playSilentAimSound()
     return true
 end
 
@@ -2212,7 +2218,8 @@ local function getInputKey(input, keyString)
     return false
 end
 
-local zoomHeld, zoomToggled, defaultFov = false, false, 80
+local zoomHeld, zoomToggled = false, false
+local defaultFov = getgenv().BismuthDefaultFov or 70
 local floorDropHeld, floorDropToggled = false, false
 
 trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
@@ -2240,12 +2247,23 @@ trackConnection(UserInputService.InputEnded:Connect(function(input)
 end))
 
 cheat.utility.new_renderstepped(function()
-    local zoomActive = isMobile and S.zoomEnabled or (S.zoomMode == "Toggle" and (S.zoomEnabled and zoomToggled) or (S.zoomEnabled and zoomHeld))
+    if fcRunning then return end
+
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    Camera = cam
+
+    local zoomActive = isMobile and S.zoomEnabled
+        or (S.zoomMode == "Toggle" and (S.zoomEnabled and zoomToggled)
+        or (S.zoomEnabled and zoomHeld))
     if not S.zoomEnabled then zoomToggled = false zoomHeld = false end
+
     if zoomActive then
-        if Camera.FieldOfView ~= S.zoomAmount then Camera.FieldOfView = S.zoomAmount end
+        if cam.FieldOfView ~= S.zoomAmount then cam.FieldOfView = S.zoomAmount end
+    elseif S.fovEnabled then
+        if cam.FieldOfView ~= S.fovValue then cam.FieldOfView = S.fovValue end
     else
-        if not S.fovEnabled and Camera.FieldOfView ~= defaultFov then Camera.FieldOfView = defaultFov end
+        if cam.FieldOfView ~= defaultFov then cam.FieldOfView = defaultFov end
     end
 end)
 
@@ -2905,4 +2923,3 @@ local function unloadGui()
     end
 end
 getgenv().BismuthUnload = unloadGui
-
