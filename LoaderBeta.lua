@@ -1,3 +1,5 @@
+-- Bismuth 2.0.3 Beta Private (rbimgui-2 edition)
+
 if getgenv().BismuthLoaded or getgenv().BismuthGuiUnloaded then
     if type(getgenv().BismuthUnload) == "function" then
         pcall(getgenv().BismuthUnload)
@@ -12,16 +14,12 @@ if getgenv().BismuthLoaded or getgenv().BismuthGuiUnloaded then
         local cas = game:GetService("ContextActionService")
         pcall(function() cas:UnbindAction("FreecamKeyboard") end)
         pcall(function() cas:UnbindAction("FreecamMousePan") end)
-        for _, obj in ipairs(game:GetService("CoreGui"):GetChildren()) do
-            if obj:IsA("ScreenGui") and type(obj.Name) == "string" and obj.Name:lower():find("iris") then
-                obj:Destroy()
-            end
-        end
     end)
 end
 getgenv().BismuthLoaded = true
 getgenv().BismuthGuiUnloaded = false
 
+-- Services
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
@@ -31,11 +29,13 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
+local ContextActionService = game:GetService("ContextActionService")
 
 local Version = "2.0.3 Beta Private"
 local HubName = "Bismuth"
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
+-- Cheat utility
 local cheat = {
     connections = { heartbeats = {}, renderstepped = {} },
     drawings = {},
@@ -94,17 +94,186 @@ do
     end
 end
 
-local Iris = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/Library.lua"))().Init(game.CoreGui)
+-- Engine init
+local engine = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/library_new.lua"))()
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
-for _, obj in pairs(LocalPlayer.PlayerGui:GetChildren()) do
-    if obj:IsA("ScreenGui") and obj:FindFirstChildOfClass("LocalScript") and #obj:GetChildren() == 1 and obj.Name ~= "ShopHolder" and #obj.Name == 10 then
-        obj:FindFirstChildOfClass("LocalScript").Enabled = false
-    end
+-- State adapter (совместимость с Iris :get()/:set())
+local function State(v)
+    local obj = { value = v }
+    function obj:get() return self.value end
+    function obj:set(nv) self.value = nv end
+    return obj
 end
 
+-- Все состояния чита
+local S = {
+    aimbot = State(false),
+    aimbotKey = State("E"),
+    aimPart = State("Head"),
+    fovAim = State(120),
+    fovColor = State(Color3.fromRGB(255, 255, 255)),
+    fovRainbow = State(false),
+    teamCheck = State(false),
+    wallCheck = State(false),
+    aimbotSmoothness = State(0),
+    aimbotPrediction = State("auto"),
+    aimbotPredictionTime = State(0.1),
+    aimbotMode = State("Hold"),
+    aimbotMaxDistance = State(1000),
+
+    silentAim = State(false),
+    silentAimKey = State("Q"),
+    silentAimPart = State("Head"),
+    silentAimFov = State(200),
+    silentAimMaxDistance = State(1200),
+    silentAimTeamCheck = State(true),
+    silentAimWallCheck = State(false),
+    silentAimMode = State("Hold"),
+    silentAimAutoFire = State(true),
+    silentAimFireRate = State(8),
+    silentAimPrediction = State("auto"),
+    silentAimPredictionTime = State(0.25),
+    silentAimSeed = State("auto"),
+    silentAimSound = State(true),
+    silentAimSoundId = State("138656262630730"),
+    silentAimSoundVolume = State(1),
+
+    triggerBot = State(false),
+    triggerBotKey = State("T"),
+    triggerBotPart = State("Head"),
+    triggerBotFov = State(6),
+    triggerBotTeamCheck = State(true),
+    triggerBotWallCheck = State(true),
+    triggerBotDelay = State(50),
+    triggerBotSeed = State("auto"),
+    triggerBotPrediction = State("auto"),
+
+    noFog = State(false),
+    fullbright = State(false),
+    showRay = State(true),
+    rayColor = State(Color3.fromRGB(255, 190, 70)),
+    rayLength = State(1.5),
+
+    skyboxEnabled = State(false),
+    skyboxPreset = State("Standard"),
+
+    autoFarm = State(false),
+    autoFarmDistance = State(20),
+    autoFarmDelay = State(0.15),
+    autoFarmShowTarget = State(true),
+
+    longNeck = State(false),
+    longNeckHeight = State(10),
+
+    flyEnabled = State(false),
+    flyKey = State("G"),
+    flySpeed = State(60),
+    flyActive = State(false),
+    flyMode = State("Toggle"),
+
+    noclipEnabled = State(false),
+    noclipKey = State("N"),
+    noclipActive = State(false),
+    noclipMode = State("Toggle"),
+
+    floorDropEnabled = State(false),
+    floorDropKey = State("H"),
+    floorDropMode = State("Hold"),
+
+    disableJumpLimiter = State(false),
+    disableFootsteps = State(false),
+    disableAnimate = State(false),
+
+    animLoaderId = State(""),
+    animLoaderSpeed = State(1),
+    animLoaderOverlay = State(false),
+
+    cursorEnabled = State(not isMobile),
+    cursorStyle = State("Crosshair"),
+    cursorColor = State(Color3.fromRGB(255, 255, 255)),
+    cursorSize = State(5),
+
+    freecamEnabled = State(false),
+    freecamKey = State("F"),
+    freecamMode = State("Toggle"),
+    freecamActive = State(false),
+
+    espResources = State(false),
+    espResBox = State(true),
+    espResName = State(true),
+    espResDistance = State(true),
+    espResHighlight = State(true),
+    espResHighlightFillTransparency = State(0.8),
+    espResHighlightOutlineTransparency = State(0),
+    espResColorTrees = State(Color3.fromRGB(0, 255, 0)),
+    espResColorStone = State(Color3.fromRGB(180, 180, 180)),
+    espResColorMetal = State(Color3.fromRGB(255, 165, 0)),
+    espResColorSulfur = State(Color3.fromRGB(255, 255, 0)),
+    espResColorHQ = State(Color3.fromRGB(0, 200, 255)),
+    espResColorHQMore = State(Color3.fromRGB(255, 0, 200)),
+    espResColorOther = State(Color3.fromRGB(150, 150, 255)),
+    espResMaxDistance = State(300),
+
+    espPlayers = State(false),
+    espMaxDistance = State(500),
+    espXray = State(false),
+    espXrayKey = State("X"),
+    espXrayDistance = State(1000),
+    espXrayTransparency = State(0.5),
+    espXrayFillTransparency = State(0.85),
+    espXrayOutlineTransparency = State(0),
+    espXrayMode = State("Hold"),
+    espBox = State(false),
+    espBoxColor = State(Color3.fromRGB(255, 255, 255)),
+    espBoxUseESP = State(true),
+
+    espSkeleton = State(false),
+    espSkeletonColor = State(Color3.fromRGB(255, 255, 255)),
+    espSkeletonUseESP = State(true),
+
+    espTracers = State(false),
+    espTracerColor = State(Color3.fromRGB(255, 255, 255)),
+    espTracerUseESP = State(true),
+    espTracerOrigin = State("Bottom"),
+
+    espName = State(false),
+    espWeapon = State(false),
+    espHealth = State(false),
+    espDistance = State(false),
+
+    fovEnabled = State(false),
+    fovValue = State(80),
+
+    zoomEnabled = State(false),
+    zoomKey = State("Z"),
+    zoomAmount = State(30),
+    zoomMode = State("Hold"),
+
+    espColor = State(Color3.fromRGB(255, 0, 0)),
+    sleeperColor = State(Color3.fromRGB(0, 0, 255)),
+    teamColor = State(Color3.fromRGB(0, 255, 0)),
+    teamPlayers = State({}),
+    teamNick = State(""),
+
+    dropAllButton = State(false),
+    dropInvButton = State(false),
+
+    theme = State("Purple"),
+    uiScale = State(1),
+    toggleKey = State("RightShift"),
+    guiVisible = State(true),
+    watermarkVisible = State(false),
+
+    configName = State("default"),
+    renameName = State(""),
+    configList = State({}),
+    selectedConfig = State(""),
+}
+
+-- Сохраняем оригинальные настройки освещения
 if not getgenv().Light_Original then
     getgenv().Light_Original = {
         FogEnd = Lighting.FogEnd, FogStart = Lighting.FogStart,
@@ -114,180 +283,7 @@ if not getgenv().Light_Original then
     }
 end
 
-local S = {
-    aimbot = Iris.State(false),
-    aimbotKey = Iris.State("E"),
-    aimPart = Iris.State("Head"),
-    fovAim = Iris.State(120),
-    fovColor = Iris.State(Color3.fromRGB(255, 255, 255)),
-    fovRainbow = Iris.State(false),
-    teamCheck = Iris.State(false),
-    wallCheck = Iris.State(false),
-    aimbotSmoothness = Iris.State(0),
-    aimbotPrediction = Iris.State("auto"),
-    aimbotPredictionTime = Iris.State(0.1),
-    aimbotMode = Iris.State("Hold"),
-    aimbotMaxDistance = Iris.State(1000),
-
-    silentAim = Iris.State(false),
-    silentAimKey = Iris.State("Q"),
-    silentAimPart = Iris.State("Head"),
-    silentAimFov = Iris.State(200),
-    silentAimMaxDistance = Iris.State(1200),
-    silentAimTeamCheck = Iris.State(true),
-    silentAimWallCheck = Iris.State(false),
-    silentAimMode = Iris.State("Hold"),
-    silentAimAutoFire = Iris.State(true),
-    silentAimFireRate = Iris.State(8),
-    silentAimPrediction = Iris.State("auto"),
-    silentAimPredictionTime = Iris.State(0.25),
-    silentAimSeed = Iris.State("auto"),
-    silentAimSound = Iris.State(true),
-    silentAimSoundId = Iris.State("138656262630730"),
-    silentAimSoundVolume = Iris.State(1),
-
-    triggerBot = Iris.State(false),
-    triggerBotKey = Iris.State("T"),
-    triggerBotPart = Iris.State("Head"),
-    triggerBotFov = Iris.State(6),
-    triggerBotTeamCheck = Iris.State(true),
-    triggerBotWallCheck = Iris.State(true),
-    triggerBotDelay = Iris.State(50),
-    triggerBotSeed = Iris.State("auto"),
-    triggerBotPrediction = Iris.State("auto"),
-
-    noFog = Iris.State(false),
-    fullbright = Iris.State(false),
-    showRay = Iris.State(true),
-    rayColor = Iris.State(Color3.fromRGB(255, 190, 70)),
-    rayLength = Iris.State(1.5),
-
-    skyboxEnabled = Iris.State(false),
-    skyboxPreset = Iris.State("Standard"),
-
-    autoFarm = Iris.State(false),
-    autoFarmDistance = Iris.State(20),
-    autoFarmDelay = Iris.State(0.15),
-    autoFarmShowTarget = Iris.State(true),
-
-    longNeck = Iris.State(false),
-    longNeckHeight = Iris.State(10),
-
-    flyEnabled = Iris.State(false),
-    flyKey = Iris.State("G"),
-    flySpeed = Iris.State(60),
-    flyActive = Iris.State(false),
-    flyMode = Iris.State("Toggle"),
-
-    noclipEnabled = Iris.State(false),
-    noclipKey = Iris.State("N"),
-    noclipActive = Iris.State(false),
-    noclipMode = Iris.State("Toggle"),
-
-    floorDropEnabled = Iris.State(false),
-    floorDropKey = Iris.State("H"),
-    floorDropMode = Iris.State("Hold"),
-
-    disableJumpLimiter = Iris.State(false),
-    disableFootsteps = Iris.State(false),
-    disableAnimate = Iris.State(false),
-
-    animLoaderId = Iris.State(""),
-    animLoaderSpeed = Iris.State(1),
-    animLoaderOverlay = Iris.State(false),
-
-    cursorEnabled = Iris.State(not isMobile),
-    cursorStyle = Iris.State("Crosshair"),
-    cursorColor = Iris.State(Color3.fromRGB(255, 255, 255)),
-    cursorSize = Iris.State(5),
-
-    freecamEnabled = Iris.State(false),
-    freecamKey = Iris.State("F"),
-    freecamMode = Iris.State("Toggle"),
-    freecamActive = Iris.State(false),
-
-    espResources = Iris.State(false),
-    espResBox = Iris.State(true),
-    espResName = Iris.State(true),
-    espResDistance = Iris.State(true),
-    espResHighlight = Iris.State(true),
-    espResHighlightFillTransparency = Iris.State(0.8),
-    espResHighlightOutlineTransparency = Iris.State(0),
-    espResColorTrees = Iris.State(Color3.fromRGB(0, 255, 0)),
-    espResColorStone = Iris.State(Color3.fromRGB(180, 180, 180)),
-    espResColorMetal = Iris.State(Color3.fromRGB(255, 165, 0)),
-    espResColorSulfur = Iris.State(Color3.fromRGB(255, 255, 0)),
-    espResColorHQ = Iris.State(Color3.fromRGB(0, 200, 255)),
-    espResColorHQMore = Iris.State(Color3.fromRGB(255, 0, 200)),
-    espResColorOther = Iris.State(Color3.fromRGB(150, 150, 255)),
-    espResMaxDistance = Iris.State(300),
-
-    espPlayers = Iris.State(false),
-    espMaxDistance = Iris.State(500),
-    espXray = Iris.State(false),
-    espXrayKey = Iris.State("X"),
-    espXrayDistance = Iris.State(1000),
-    espXrayTransparency = Iris.State(0.5),
-    espXrayFillTransparency = Iris.State(0.85),
-    espXrayOutlineTransparency = Iris.State(0),
-    espXrayMode = Iris.State("Hold"),
-    espBox = Iris.State(false),
-    espBoxColor = Iris.State(Color3.fromRGB(255, 255, 255)),
-    espBoxUseESP = Iris.State(true),
-
-    espSkeleton = Iris.State(false),
-    espSkeletonColor = Iris.State(Color3.fromRGB(255, 255, 255)),
-    espSkeletonUseESP = Iris.State(true),
-
-    espTracers = Iris.State(false),
-    espTracerColor = Iris.State(Color3.fromRGB(255, 255, 255)),
-    espTracerUseESP = Iris.State(true),
-    espTracerOrigin = Iris.State("Bottom"),
-
-    espName = Iris.State(false),
-    espWeapon = Iris.State(false),
-    espHealth = Iris.State(false),
-    espDistance = Iris.State(false),
-
-    fovEnabled = Iris.State(false),
-    fovValue = Iris.State(80),
-
-    zoomEnabled = Iris.State(false),
-    zoomKey = Iris.State("Z"),
-    zoomAmount = Iris.State(30),
-    zoomMode = Iris.State("Hold"),
-
-    espColor = Iris.State(Color3.fromRGB(255, 0, 0)),
-    sleeperColor = Iris.State(Color3.fromRGB(0, 0, 255)),
-    teamColor = Iris.State(Color3.fromRGB(0, 255, 0)),
-    teamPlayers = Iris.State({}),
-    teamNick = Iris.State(""),
-
-    dropAllButton = Iris.State(false),
-    dropInvButton = Iris.State(false),
-
-    theme = Iris.State("Purple"),
-    uiScale = Iris.State(1),
-    toggleKey = Iris.State("RightShift"),
-    guiVisible = Iris.State(true),
-    watermarkVisible = Iris.State(false),
-
-    configName = Iris.State("default"),
-    renameName = Iris.State(""),
-    configList = Iris.State({}),
-    selectedConfig = Iris.State(""),
-}
-
-local Themes = {
-    Black = { WindowBgColor = Color3.fromRGB(0, 0, 0), WindowBgTransparency = 0, TitleBgColor = Color3.fromRGB(10, 10, 10), TitleBgActiveColor = Color3.fromRGB(40, 40, 40), ButtonColor = Color3.fromRGB(30, 30, 30), ButtonTransparency = 0, ButtonHoveredColor = Color3.fromRGB(60, 60, 60), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(90, 90, 90), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(15, 15, 15), FrameBgTransparency = 0, FrameBgHoveredColor = Color3.fromRGB(35, 35, 35), FrameBgActiveColor = Color3.fromRGB(50, 50, 50), CheckMarkColor = Color3.fromRGB(255, 255, 255), SliderGrabColor = Color3.fromRGB(200, 200, 200), SliderGrabActiveColor = Color3.fromRGB(255, 255, 255), HeaderColor = Color3.fromRGB(25, 25, 25), HeaderHoveredColor = Color3.fromRGB(50, 50, 50), HeaderActiveColor = Color3.fromRGB(80, 80, 80), TabColor = Color3.fromRGB(20, 20, 20), TabActiveColor = Color3.fromRGB(60, 60, 60), SeparatorColor = Color3.fromRGB(50, 50, 50), SeparatorTransparency = 0, BorderColor = Color3.fromRGB(80, 80, 80), BorderActiveColor = Color3.fromRGB(255, 255, 255), TextColor = Color3.fromRGB(255, 255, 255), TextTransparency = 0 },
-    White = { WindowBgColor = Color3.fromRGB(245, 245, 245), WindowBgTransparency = 0, TitleBgColor = Color3.fromRGB(235, 235, 235), TitleBgActiveColor = Color3.fromRGB(210, 210, 210), ButtonColor = Color3.fromRGB(220, 220, 220), ButtonTransparency = 0, ButtonHoveredColor = Color3.fromRGB(200, 200, 200), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(180, 180, 180), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(255, 255, 255), FrameBgTransparency = 0, FrameBgHoveredColor = Color3.fromRGB(230, 230, 230), FrameBgActiveColor = Color3.fromRGB(200, 200, 200), CheckMarkColor = Color3.fromRGB(50, 50, 50), SliderGrabColor = Color3.fromRGB(150, 150, 150), SliderGrabActiveColor = Color3.fromRGB(100, 100, 100), HeaderColor = Color3.fromRGB(230, 230, 230), HeaderHoveredColor = Color3.fromRGB(210, 210, 210), HeaderActiveColor = Color3.fromRGB(190, 190, 190), TabColor = Color3.fromRGB(230, 230, 230), TabActiveColor = Color3.fromRGB(190, 190, 190), SeparatorColor = Color3.fromRGB(200, 200, 200), SeparatorTransparency = 0, BorderColor = Color3.fromRGB(180, 180, 180), BorderActiveColor = Color3.fromRGB(100, 100, 100), TextColor = Color3.fromRGB(20, 20, 20), TextTransparency = 0 },
-    Purple = { WindowBgColor = Color3.fromRGB(20, 10, 30), WindowBgTransparency = 0.05, TitleBgColor = Color3.fromRGB(30, 15, 45), TitleBgActiveColor = Color3.fromRGB(150, 50, 255), ButtonColor = Color3.fromRGB(150, 50, 255), ButtonTransparency = 0.6, ButtonHoveredColor = Color3.fromRGB(180, 80, 255), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(120, 30, 200), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(40, 25, 60), FrameBgTransparency = 0.5, FrameBgHoveredColor = Color3.fromRGB(70, 40, 100), FrameBgActiveColor = Color3.fromRGB(150, 50, 255), CheckMarkColor = Color3.fromRGB(200, 100, 255), SliderGrabColor = Color3.fromRGB(150, 50, 255), SliderGrabActiveColor = Color3.fromRGB(200, 100, 255), HeaderColor = Color3.fromRGB(150, 50, 255), HeaderHoveredColor = Color3.fromRGB(180, 80, 255), HeaderActiveColor = Color3.fromRGB(120, 30, 200), TabColor = Color3.fromRGB(45, 25, 70), TabActiveColor = Color3.fromRGB(150, 50, 255), SeparatorColor = Color3.fromRGB(150, 50, 255), SeparatorTransparency = 0.5, BorderColor = Color3.fromRGB(80, 40, 120), BorderActiveColor = Color3.fromRGB(200, 100, 255), TextColor = Color3.fromRGB(240, 230, 255), TextTransparency = 0 },
-    Blue = { WindowBgColor = Color3.fromRGB(10, 15, 25), WindowBgTransparency = 0.05, TitleBgColor = Color3.fromRGB(15, 25, 40), TitleBgActiveColor = Color3.fromRGB(50, 150, 255), ButtonColor = Color3.fromRGB(50, 150, 255), ButtonTransparency = 0.6, ButtonHoveredColor = Color3.fromRGB(80, 180, 255), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(30, 110, 200), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(25, 40, 60), FrameBgTransparency = 0.5, FrameBgHoveredColor = Color3.fromRGB(40, 70, 100), FrameBgActiveColor = Color3.fromRGB(50, 150, 255), CheckMarkColor = Color3.fromRGB(80, 180, 255), SliderGrabColor = Color3.fromRGB(50, 150, 255), SliderGrabActiveColor = Color3.fromRGB(80, 180, 255), HeaderColor = Color3.fromRGB(50, 150, 255), HeaderHoveredColor = Color3.fromRGB(80, 180, 255), HeaderActiveColor = Color3.fromRGB(30, 110, 200), TabColor = Color3.fromRGB(30, 50, 80), TabActiveColor = Color3.fromRGB(50, 150, 255), SeparatorColor = Color3.fromRGB(50, 150, 255), SeparatorTransparency = 0.5, BorderColor = Color3.fromRGB(40, 80, 120), BorderActiveColor = Color3.fromRGB(80, 180, 255), TextColor = Color3.fromRGB(220, 240, 255), TextTransparency = 0 },
-    Red = { WindowBgColor = Color3.fromRGB(20, 10, 10), WindowBgTransparency = 0.05, TitleBgColor = Color3.fromRGB(30, 15, 15), TitleBgActiveColor = Color3.fromRGB(220, 50, 50), ButtonColor = Color3.fromRGB(220, 50, 50), ButtonTransparency = 0.6, ButtonHoveredColor = Color3.fromRGB(255, 80, 80), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(180, 30, 30), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(50, 20, 20), FrameBgTransparency = 0.5, FrameBgHoveredColor = Color3.fromRGB(80, 40, 40), FrameBgActiveColor = Color3.fromRGB(220, 50, 50), CheckMarkColor = Color3.fromRGB(255, 80, 80), SliderGrabColor = Color3.fromRGB(220, 50, 50), SliderGrabActiveColor = Color3.fromRGB(255, 80, 80), HeaderColor = Color3.fromRGB(220, 50, 50), HeaderHoveredColor = Color3.fromRGB(255, 80, 80), HeaderActiveColor = Color3.fromRGB(180, 30, 30), TabColor = Color3.fromRGB(50, 20, 20), TabActiveColor = Color3.fromRGB(220, 50, 50), SeparatorColor = Color3.fromRGB(220, 50, 50), SeparatorTransparency = 0.5, BorderColor = Color3.fromRGB(100, 40, 40), BorderActiveColor = Color3.fromRGB(255, 80, 80), TextColor = Color3.fromRGB(255, 230, 230), TextTransparency = 0 }
-}
-
-Iris.UpdateGlobalConfig(Themes.Purple)
-
+-- Raycast params
 local raycastParams = RaycastParams.new()
 raycastParams.FilterType = Enum.RaycastFilterType.Exclude
 raycastParams.IgnoreWater = true
@@ -350,7 +346,7 @@ local function disableXrayModifier()
     xrayState.lastReapply = 0
 end
 
--- SOUND
+-- Sound
 local shotSound = nil
 local shotSoundCachedId = nil
 
@@ -373,7 +369,7 @@ local function playSilentAimSound()
     shotSound:Play()
 end
 
--- REMOTES
+-- Remotes
 local FireRemote, HitRemote = nil, nil
 local FirearmsRemotes = ReplicatedStorage:FindFirstChild("FirearmsRemotes")
 if FirearmsRemotes then
@@ -413,7 +409,7 @@ if InventoryRemotes then
     InventoryAction = InventoryRemotes:FindFirstChild("Action")
 end
 
--- SEED / BALLISTICS
+-- Seed / ballistics
 local internalSilentSeed = 0
 local internalTriggerSeed = 0
 
@@ -476,9 +472,9 @@ local function getPredicted(part, origin, mode, manualValue)
     return part.Position + v * t
 end
 
--- BOW BALLISTICS
+-- Bow ballistics
 local BOW_SPEED = 100
-local BOW_GRAVITY = -5--196.2
+local BOW_GRAVITY = -5
 
 local function getBowPredictTime(part, origin, mode, manualValue)
     if mode == "manual" then return tonumber(manualValue) or 0.35 end
@@ -564,7 +560,7 @@ local function sendDoubleBarrelFire(origin, direction, targetPart, hitPos, seedV
     return true
 end
 
--- RESOURCE CLASSIFICATION
+-- Resource classification
 local HIT_KEYWORDS = { "WeakSpot", "ChopMark", "Glint", "Canvas", "Hit", "Node", "Core", "Rubble", "Ore", "Vein", "Spot", "Mark" }
 
 local function classifyResource(model)
@@ -629,7 +625,7 @@ local function refreshResourceCache()
     end
 end
 
--- AUTO FARM
+-- Auto farm
 local autoFarmTarget = nil
 local autoFarmLastSwing = 0
 local farmHLModel = nil
@@ -751,8 +747,7 @@ local function clearAllResHighlights()
     table.clear(resHighlighted)
 end
 
--- ANIMATE HANDLER --
-
+-- Animate handler
 local function anim2track(asset_id)
     local objs = game:GetObjects(asset_id)
     for i = 1, #objs do
@@ -807,7 +802,7 @@ local function loadCustomAnimation()
     animation.AnimationId = animid
 
     local anim
-    local loadOk, loadErr = pcall(function()
+    local loadOk = pcall(function()
         anim = animator:LoadAnimation(animation)
     end)
     if not loadOk or not anim then return end
@@ -818,7 +813,7 @@ local function loadCustomAnimation()
     currentCustomAnim = anim
 end
 
--- MISC UPDATERS
+-- Misc updaters
 local function updateLongNeck()
     local char = LocalPlayer.Character
     if not char then return end
@@ -854,7 +849,7 @@ local function updateFootsteps()
     if foot and foot:IsA("LocalScript") then foot.Disabled = S.disableFootsteps:get() end
 end
 
--- FLY / NOCLIP
+-- Fly / noclip
 local flyState = { conn = nil, bv = nil, bg = nil, root = nil, hum = nil, savedCF = nil, savedVel = nil, noclipConns = {}, noclipActive = false }
 
 local function getFlyDir()
@@ -940,8 +935,7 @@ local function disableNoclipInternal()
     flyState.savedCF = nil flyState.savedVel = nil flyState.noclipActive = false
 end
 
--- FREECAM
-local ContextActionService = game:GetService("ContextActionService")
+-- Freecam
 local fcRunning = false
 local cameraFov = 70
 local cameraPos = Vector3.new()
@@ -1107,16 +1101,12 @@ local FCPlayerState = {
 local function fcPushState()
     FCPlayerState.cameraFieldOfView = Camera.FieldOfView
     Camera.FieldOfView = 70
-
     FCPlayerState.cameraType = Camera.CameraType
     Camera.CameraType = Enum.CameraType.Custom
-
     FCPlayerState.cameraCFrame = Camera.CFrame
     FCPlayerState.cameraFocus = Camera.Focus
-
     FCPlayerState.mouseIconEnabled = UserInputService.MouseIconEnabled
     UserInputService.MouseIconEnabled = true
-
     FCPlayerState.mouseBehavior = UserInputService.MouseBehavior
     UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 end
@@ -1137,10 +1127,8 @@ local function StartFreecam(pos)
     cameraRot = Vector2.new()
     cameraPos = cameraCFrame.Position
     cameraFov = Camera.FieldOfView
-
     velSpring:Reset(Vector3.new())
     panSpring:Reset(Vector2.new())
-
     fcPushState()
     RunService:BindToRenderStep("Freecam", Enum.RenderPriority.Camera.Value, StepFreecam)
     fcStartCapture()
@@ -1155,7 +1143,7 @@ local function StopFreecam()
     fcRunning = false
 end
 
--- WORLD TO SCREEN / RAY
+-- World-to-screen / ray
 local function worldToScreen(pos)
     local cam = Workspace.CurrentCamera
     if not cam then return Vector2.new(0, 0), false end
@@ -1215,7 +1203,7 @@ local function sendFire(origin, direction, targetPart, seedValue, isTrigger)
     return true
 end
 
--- LIGHTING
+-- Lighting
 local function updateLighting()
     if S.noFog:get() then
         Lighting.FogEnd = 1e9
@@ -1245,7 +1233,7 @@ local function updateLighting()
     end
 end
 
--- SKYBOX CHANGER
+-- Skybox
 local SKY_FACES = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
 local SkyBoxes = {
     ["Standard"] = "Standard",
@@ -1342,7 +1330,7 @@ end
 
 RunService:BindToRenderStep("BismuthSkybox", Enum.RenderPriority.Last.Value, updateSkybox)
 
--- ESP CACHE
+-- ESP cache
 local playerHighlights = {}
 local sleeperHighlights = {}
 
@@ -1360,12 +1348,11 @@ local function clearAllPlayerHighlights()
     table.clear(sleeperHighlights)
 end
 
+-- Unload GUI
 local dropAllBtn, dropAllConn = nil, nil
 local dropInvBtn, dropInvConn = nil, nil
-
-local guiUnloaded = false
-
 local inputConnections = {}
+local mainWindow = nil
 
 local function unloadGui()
     if getgenv().BismuthGuiUnloaded then return end
@@ -1373,7 +1360,7 @@ local function unloadGui()
     pcall(function() RunService:UnbindFromRenderStep("BismuthSkybox") end)
     restoreOriginalSky()
     getgenv().BismuthSkyOriginal = nil
-    if Iris and Iris.Shutdown then pcall(Iris.Shutdown) end
+    if mainWindow and mainWindow.close then pcall(function() mainWindow:close() end) end
     if fcRunning then StopFreecam() end
     S.freecamActive:set(false)
     cheat.utility.unload()
@@ -1442,7 +1429,8 @@ local function unloadGui()
     end
 end
 getgenv().BismuthUnload = unloadGui
--- CURSOR
+
+-- Cursor
 local cursorH = cheat.utility.new_drawing("Line", {Thickness = 2, Visible = false})
 local cursorV = cheat.utility.new_drawing("Line", {Thickness = 2, Visible = false})
 local cursorDot = cheat.utility.new_drawing("Circle", {Filled = true, Visible = false})
@@ -1480,7 +1468,7 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- FOV CIRCLES
+-- FOV circles
 local fovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
 local silentFovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
 local triggerFovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
@@ -1516,7 +1504,7 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- ESP DRAWINGS
+-- ESP drawings
 local tracers, boxes, skeletons, healthBars, distanceTexts, nameTexts, weaponTexts = {}, {}, {}, {}, {}, {}, {}
 
 local r15Bones = {
@@ -1593,7 +1581,7 @@ for _, plr in pairs(Players:GetPlayers()) do setupPlayerDrawings(plr) end
 Players.PlayerAdded:Connect(setupPlayerDrawings)
 Players.PlayerRemoving:Connect(removePlayerDrawings)
 
--- RESOURCE ESP
+-- Resource ESP drawings
 local resDrawings = {}
 local resFrameId = 0
 
@@ -1622,7 +1610,7 @@ local function resColorFor(kind)
     return S.espResColorOther:get()
 end
 
--- MAIN ESP LOOP
+-- Main ESP loop
 cheat.utility.new_renderstepped(function()
     local cam = Workspace.CurrentCamera
     if not cam then return end
@@ -1922,8 +1910,7 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- INPUT
-
+-- Input
 local function trackConnection(conn) table.insert(inputConnections, conn) return conn end
 
 local function getInputKey(input, keyString)
@@ -2008,7 +1995,7 @@ trackConnection(UserInputService.InputEnded:Connect(function(input)
     if getInputKey(input, S.espXrayKey:get()) then xrayHeld = false end
 end))
 
--- TARGET FINDING
+-- Target finding
 local function isMate(plr)
     local ct = S.teamPlayers:get()
     if ct then for _, n in ipairs(ct) do if n == plr.Name then return true end end end
@@ -2086,7 +2073,7 @@ local function findTarget(fov, partName, maxDist, teamCheck, wallCheck, params)
     return closest
 end
 
--- STATE
+-- State
 local aimbotHeld, aimbotToggled = false, false
 local silentHeld, silentToggled = false, false
 local triggerToggled = false
@@ -2143,7 +2130,7 @@ else
     end)
 end
 
--- AIMBOT
+-- Aimbot
 RunService:BindToRenderStep("BismuthAimbot", Enum.RenderPriority.Camera.Value + 50, function()
     if not S.aimbot:get() then return end
     if not (aimbotHeld or aimbotToggled) then return end
@@ -2159,7 +2146,7 @@ RunService:BindToRenderStep("BismuthAimbot", Enum.RenderPriority.Camera.Value + 
     else cam.CFrame = goal end
 end)
 
--- SILENT AIM (Fire + Bow + DoubleBarrel)
+-- Silent aim
 local silentFireAccum = 0
 
 local function getEquippedWeaponType()
@@ -2235,7 +2222,7 @@ if not isMobile then
     end))
 end
 
--- TRIGGER BOT
+-- Trigger bot
 local triggerLastFire = 0
 
 cheat.utility.new_renderstepped(function()
@@ -2254,7 +2241,7 @@ cheat.utility.new_renderstepped(function()
     sendFire(origin, dir, t, S.triggerBotSeed:get(), true)
 end)
 
--- AUTO FARM LOOP
+-- Auto farm loop
 local lastAutoFarmScan = 0
 local AUTOFARM_SCAN_INTERVAL = 1.0
 local cachedFarmModel, cachedSwingTarget, cachedHitPos = nil, nil, nil
@@ -2302,7 +2289,7 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
--- FLY / NOCLIP SYNC
+-- Fly / noclip sync
 cheat.utility.new_renderstepped(function()
     if not S.flyEnabled:get() and S.flyActive:get() then S.flyActive:set(false) end
     if not S.noclipEnabled:get() and S.noclipActive:get() then S.noclipActive:set(false) end
@@ -2321,7 +2308,8 @@ cheat.utility.new_renderstepped(function()
         if flyState.noclipActive then disableNoclipInternal() end
     end
 end)
--- FREECAM SYNC
+
+-- Freecam sync
 cheat.utility.new_renderstepped(function()
     if not S.freecamEnabled:get() and S.freecamActive:get() then
         S.freecamActive:set(false)
@@ -2348,102 +2336,7 @@ trackConnection(LocalPlayer.CharacterAdded:Connect(function()
     stopCustomAnimation()
 end))
 
--- INVENTORY DROP BUTTONS
-
-local function findInventoryContainer()
-    local pg = LocalPlayer:FindFirstChild("PlayerGui")
-    if not pg then return nil end
-    local inv = pg:FindFirstChild("InventoryGui")
-    if not inv then return nil end
-    local layout = inv:FindFirstChild("Layout")
-    if not layout then return nil end
-    return layout:FindFirstChild("Inventory")
-end
-
-local function handleDropButton(container, name, text, slotRange, state, currentBtn, currentConn, offsetIndex)
-    if not state:get() then
-        if currentBtn then pcall(function() currentBtn:Destroy() end) end
-        if currentConn then pcall(function() currentConn:Disconnect() end) end
-        return nil, nil
-    end
-    if not container then
-        return currentBtn, currentConn
-    end
-    if currentBtn and currentBtn.Parent == container then
-        return currentBtn, currentConn
-    end
-    if currentBtn then pcall(function() currentBtn:Destroy() end) end
-    if currentConn then pcall(function() currentConn:Disconnect() end) end
-
-    local existing = container:FindFirstChild(name)
-    if existing then existing:Destroy() end
-
-    local sortMine = container:FindFirstChild("SortMine")
-    local sortX = sortMine and sortMine.Position.X.Offset or 350
-    local sortY = sortMine and sortMine.Position.Y.Offset or 8
-    local sortW = sortMine and sortMine.Size.X.Offset or 54
-
-    local gap = 6
-    local step = sortW + gap
-    local xPos = sortX - step * offsetIndex
-
-    local btn = Instance.new("TextButton")
-    btn.Name = name
-    btn.Size = UDim2.new(0, sortW, 0, 22)
-    btn.Position = UDim2.new(0, xPos, 0, sortY)
-    btn.AnchorPoint = Vector2.new(0, 0)
-    btn.AutoButtonColor = false
-    btn.Modal = false
-    btn.Selected = false
-    btn.Style = Enum.ButtonStyle.Custom
-    btn.Active = true
-    btn.Visible = true
-    btn.BackgroundColor3 = Color3.fromRGB(94, 92, 87)
-    btn.BackgroundTransparency = 0.1
-    btn.BorderColor3 = Color3.fromRGB(27, 42, 53)
-    btn.BorderSizePixel = 0
-    btn.ZIndex = 3
-    btn.ClipsDescendants = false
-    btn.Text = text
-    btn.TextColor3 = Color3.fromRGB(230, 226, 216)
-    btn.Font = Enum.Font.Unknown
-    btn.TextSize = 7
-    btn.TextScaled = false
-    btn.TextWrapped = false
-    btn.TextXAlignment = Enum.TextXAlignment.Center
-    btn.TextYAlignment = Enum.TextYAlignment.Center
-    btn.RichText = false
-    btn.Parent = container
-
-    local conn = btn.MouseButton1Click:Connect(function()
-        if not InventoryAction then return end
-        for i = slotRange[1], slotRange[2] do
-            pcall(function()
-                InventoryAction:FireServer("drop", i)
-            end)
-            task.wait(0.15 )
-        end
-    end)
-
-    return btn, conn
-end
-
-
-
--- CONFIG
-
-cheat.utility.new_renderstepped(function()
-    local container = findInventoryContainer()
-    dropAllBtn, dropAllConn = handleDropButton(container, "BismuthDropAll", "DROP ALL", {1, 30}, S.dropAllButton, dropAllBtn, dropAllConn, 1)
-    dropInvBtn, dropInvConn = handleDropButton(container, "BismuthDropInv", "DROP INV", {7, 30}, S.dropInvButton, dropInvBtn, dropInvConn, 2)
-    updateLighting()
-    updateJumpLimiter()
-    updateFootsteps()
-    updateAnimate()
-    updateLongNeck()
-end)
-
-
+-- Config
 local EXCLUDED_FROM_CONFIG = {
     configList = true, selectedConfig = true, configName = true, renameName = true,
     flyActive = true, noclipActive = true, teamNick = true, freecamActive = true,
@@ -2548,669 +2441,1111 @@ end
 local deleteConfirm = { pending = nil, at = 0 }
 S.configList:set(getConfigs())
 
--- GUI
-local launch = function()
-    if S.guiVisible:get() then
-        Iris.Window({HubName.." "..Version}, { isOpened = S.guiVisible })
-        do
-            Iris.CollapsingHeader({"Changelogs"})
-            do
-                Iris.Text({Version})
-                Iris.Text({"- Added Skybox Changer (Misc)"})
-                Iris.Text({"- Added Custom Animation Loader (Misc)"})
-                Iris.Text({"- Added Drop To Floor (Misc)"})
-                Iris.Text({"- Added Disable Animate (Misc)"})
-                Iris.Text({"- Added Animation Loader (Misc)"})
-            end
-            Iris.End()
+-- Inventory drop buttons
+local function findInventoryContainer()
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pg then return nil end
+    local inv = pg:FindFirstChild("InventoryGui")
+    if not inv then return nil end
+    local layout = inv:FindFirstChild("Layout")
+    if not layout then return nil end
+    return layout:FindFirstChild("Inventory")
+end
 
-            Iris.CollapsingHeader({"Main"})
-            do
-                local discord = Iris.Button({"Discord"})
-                if discord.clicked() then
-                    setclipboard("https://discord.gg/gpKfZqnpnp")
-                    request({
-                        Url = 'http://127.0.0.1:6463/rpc?v=1',
-                        Method = 'POST',
-                        Headers = {['Content-Type'] = 'application/json', Origin = 'https://discord.com'},
-                        Body = HttpService:JSONEncode({
-                            cmd = 'INVITE_BROWSER', nonce = HttpService:GenerateGUID(false),
-                            args = {code = "gpKfZqnpnp"}
-                        })
-                    })
-                end
-                Iris.Text({"Current Version : "..Version})
-                Iris.Text({"Credits : kirilldk20"})
-                Iris.Text({"Platform: " .. (isMobile and "Mobile" or "PC")})
-            end
-            Iris.End()
+local function handleDropButton(container, name, text, slotRange, state, currentBtn, currentConn, offsetIndex)
+    if not state:get() then
+        if currentBtn then pcall(function() currentBtn:Destroy() end) end
+        if currentConn then pcall(function() currentConn:Disconnect() end) end
+        return nil, nil
+    end
+    if not container then
+        return currentBtn, currentConn
+    end
+    if currentBtn and currentBtn.Parent == container then
+        return currentBtn, currentConn
+    end
+    if currentBtn then pcall(function() currentBtn:Destroy() end) end
+    if currentConn then pcall(function() currentConn:Disconnect() end) end
 
-            Iris.CollapsingHeader({"Combat"})
-            do
-                Iris.Tree({"Aimbot"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.aimbot })
-                    if not isMobile then
-                        Iris.InputText({"Key"}, { text = S.aimbotKey })
-                        Iris.ComboArray({"Mode"}, { index = S.aimbotMode }, { "Hold", "Toggle" })
-                    end
-                    Iris.ComboArray({"Aim Part"}, { index = S.aimPart }, {
-                        "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
-                        "LeftUpperArm", "LeftLowerArm", "LeftHand",
-                        "RightUpperArm", "RightLowerArm", "RightHand",
-                        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-                        "RightUpperLeg", "RightLowerLeg", "RightFoot"
-                    })
-                    Iris.SliderNum({"FOV", 1, 0, 500}, { number = S.fovAim })
-                    Iris.SliderNum({"Max Distance", 10, 0, 2000}, { number = S.aimbotMaxDistance })
-                    Iris.SliderNum({"Smoothness", 0.01, 0, 1}, { number = S.aimbotSmoothness })
-                    Iris.ComboArray({"Prediction"}, { index = S.aimbotPrediction }, { "auto", "manual" })
-                    Iris.SliderNum({"Prediction Time", 0.01, 0, 1}, { number = S.aimbotPredictionTime })
-                    Iris.InputColor3({"FOV Color"}, { color = S.fovColor })
-                    Iris.Checkbox({"Rainbow FOV"}, { isChecked = S.fovRainbow })
-                    Iris.Checkbox({"Team Check"}, { isChecked = S.teamCheck })
-                    Iris.Checkbox({"Wall Check"}, { isChecked = S.wallCheck })
-                end
-                Iris.End()
+    local existing = container:FindFirstChild(name)
+    if existing then existing:Destroy() end
 
-                Iris.Tree({"Silent Aim (Fire + Bow + Double Barrel)"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.silentAim })
-                    if not isMobile then
-                        Iris.InputText({"Key"}, { text = S.silentAimKey })
-                        Iris.ComboArray({"Mode"}, { index = S.silentAimMode }, { "Hold", "Toggle" })
-                    end
-                    Iris.ComboArray({"Aim Part"}, { index = S.silentAimPart }, {
-                        "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
-                        "LeftUpperArm", "LeftLowerArm", "LeftHand",
-                        "RightUpperArm", "RightLowerArm", "RightHand",
-                        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-                        "RightUpperLeg", "RightLowerLeg", "RightFoot"
-                    })
-                    Iris.SliderNum({"FOV", 1, 0, 500}, { number = S.silentAimFov })
-                    Iris.SliderNum({"Max Distance", 10, 0, 2000}, { number = S.silentAimMaxDistance })
-                    Iris.InputText({"Seed (auto or number)"}, { text = S.silentAimSeed })
-                    Iris.Checkbox({"Auto Fire"}, { isChecked = S.silentAimAutoFire })
-                    Iris.SliderNum({"Fire Rate (shots/s)", 1, 1, 30}, { number = S.silentAimFireRate })
-                    Iris.ComboArray({"Prediction"}, { index = S.silentAimPrediction }, { "auto", "manual" })
-                    Iris.SliderNum({"Prediction Time", 0.01, 0, 1}, { number = S.silentAimPredictionTime })
-                    Iris.Checkbox({"Team Check"}, { isChecked = S.silentAimTeamCheck })
-                    Iris.Checkbox({"Wall Check"}, { isChecked = S.silentAimWallCheck })
-                    Iris.Separator()
-                    Iris.Text({"Shot Sound"})
-                    Iris.Checkbox({"Sound Enabled"}, { isChecked = S.silentAimSound })
-                    Iris.InputText({"Sound ID"}, { text = S.silentAimSoundId })
-                    Iris.SliderNum({"Sound Volume", 0.1, 0, 5}, { number = S.silentAimSoundVolume })
-                    if Iris.Button({"Test Sound"}).clicked() then playSilentAimSound() end
-                end
-                Iris.End()
+    local sortMine = container:FindFirstChild("SortMine")
+    local sortX = sortMine and sortMine.Position.X.Offset or 350
+    local sortY = sortMine and sortMine.Position.Y.Offset or 8
+    local sortW = sortMine and sortMine.Size.X.Offset or 54
 
-                Iris.Tree({"Trigger Bot (Fire remote)"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.triggerBot })
-                    if not isMobile then Iris.InputText({"Key"}, { text = S.triggerBotKey }) end
-                    Iris.ComboArray({"Aim Part"}, { index = S.triggerBotPart }, {
-                        "Head", "UpperTorso", "LowerTorso", "HumanoidRootPart",
-                        "LeftUpperArm", "LeftLowerArm", "LeftHand",
-                        "RightUpperArm", "RightLowerArm", "RightHand",
-                        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-                        "RightUpperLeg", "RightLowerLeg", "RightFoot"
-                    })
-                    Iris.SliderNum({"FOV", 1, 0, 50}, { number = S.triggerBotFov })
-                    Iris.SliderNum({"Delay (ms)", 1, 0, 500}, { number = S.triggerBotDelay })
-                    Iris.InputText({"Seed (auto or number)"}, { text = S.triggerBotSeed })
-                    Iris.ComboArray({"Prediction"}, { index = S.triggerBotPrediction }, { "auto", "manual" })
-                    Iris.Checkbox({"Team Check"}, { isChecked = S.triggerBotTeamCheck })
-                    Iris.Checkbox({"Wall Check"}, { isChecked = S.triggerBotWallCheck })
-                end
-                Iris.End()
+    local gap = 6
+    local step = sortW + gap
+    local xPos = sortX - step * offsetIndex
 
-                Iris.Tree({"Ray Visualizer"})
-                do
-                    Iris.Checkbox({"Show Ray"}, { isChecked = S.showRay })
-                    Iris.InputColor3({"Ray Color"}, { color = S.rayColor })
-                    Iris.SliderNum({"Ray Duration", 0.1, 0.1, 5}, { number = S.rayLength })
-                end
-                Iris.End()
-            end
-            Iris.End()
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.new(0, sortW, 0, 22)
+    btn.Position = UDim2.new(0, xPos, 0, sortY)
+    btn.AnchorPoint = Vector2.new(0, 0)
+    btn.AutoButtonColor = false
+    btn.Modal = false
+    btn.Selected = false
+    btn.Style = Enum.ButtonStyle.Custom
+    btn.Active = true
+    btn.Visible = true
+    btn.BackgroundColor3 = Color3.fromRGB(94, 92, 87)
+    btn.BackgroundTransparency = 0.1
+    btn.BorderColor3 = Color3.fromRGB(27, 42, 53)
+    btn.BorderSizePixel = 0
+    btn.ZIndex = 3
+    btn.ClipsDescendants = false
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(230, 226, 216)
+    btn.Font = Enum.Font.Unknown
+    btn.TextSize = 7
+    btn.TextScaled = false
+    btn.TextWrapped = false
+    btn.TextXAlignment = Enum.TextXAlignment.Center
+    btn.TextYAlignment = Enum.TextYAlignment.Center
+    btn.RichText = false
+    btn.Parent = container
 
-            Iris.CollapsingHeader({"Visual"})
-            do
-                local espColorPicker = Iris.InputColor3({"ESP Color"}, { color = S.espColor })
-                local sleeperColorPicker = Iris.InputColor3({"Sleeper Color"}, { color = S.sleeperColor })
-                local teamColorPicker = Iris.InputColor3({"Team Color"}, { color = S.teamColor })
+    local conn = btn.MouseButton1Click:Connect(function()
+        if not InventoryAction then return end
+        for i = slotRange[1], slotRange[2] do
+            pcall(function()
+                InventoryAction:FireServer("drop", i)
+            end)
+            task.wait(0.15)
+        end
+    end)
 
-                Iris.Checkbox({"No Fog"}, { isChecked = S.noFog })
-                Iris.Checkbox({"Fullbright"}, { isChecked = S.fullbright })
-                Iris.Checkbox({"FOV Changer"}, { isChecked = S.fovEnabled })
-                Iris.SliderNum({"FOV Value", 1, 30, 120}, { number = S.fovValue })
+    return btn, conn
+end
 
-                if S.fovEnabled:get() and not fcRunning then
-                    if Camera.FieldOfView ~= S.fovValue:get() then Camera.FieldOfView = S.fovValue:get() end
-                end
+cheat.utility.new_renderstepped(function()
+    local container = findInventoryContainer()
+    dropAllBtn, dropAllConn = handleDropButton(container, "BismuthDropAll", "DROP ALL", {1, 30}, S.dropAllButton, dropAllBtn, dropAllConn, 1)
+    dropInvBtn, dropInvConn = handleDropButton(container, "BismuthDropInv", "DROP INV", {7, 24}, S.dropInvButton, dropInvBtn, dropInvConn, 2)
+end)
 
-                local espPlayers = Iris.Checkbox({"Players ESP"}, { isChecked = S.espPlayers })
-                Iris.SliderNum({"Max Distance", 10, 10, 5000}, { number = S.espMaxDistance })
+-- Config updaters
+cheat.utility.new_renderstepped(function()
+    updateLighting()
+    updateJumpLimiter()
+    updateFootsteps()
+    updateAnimate()
+    updateLongNeck()
+end)
 
-                Iris.Checkbox({"Skybox Changer"}, { isChecked = S.skyboxEnabled })
-                Iris.ComboArray({"Skybox Preset"}, { index = S.skyboxPreset }, {
-                    "Standard", "Among Us", "Spongebob", "Deep Space", "Winter", "Clouded Sky"
+-- rbimgui-2 UI
+local window = engine.new({
+    text = HubName .. " " .. Version,
+    size = UDim2.new(0, 620, 0, 520),
+    color = Color3.fromRGB(20, 10, 30),
+})
+window.open()
+mainWindow = window
+
+-- Changelogs
+local tabChangelogs = window.new({ text = "Changelogs" })
+tabChangelogs.new("label", { text = Version })
+tabChangelogs.new("label", { text = "- Added Skybox Changer (Misc)" })
+tabChangelogs.new("label", { text = "- Added Custom Animation Loader (Misc)" })
+tabChangelogs.new("label", { text = "- Added Drop To Floor (Misc)" })
+tabChangelogs.new("label", { text = "- Added Disable Animate (Misc)" })
+tabChangelogs.new("label", { text = "- Added Animation Loader (Misc)" })
+tabChangelogs.new("label", { text = "- Fixed GUI Bugs (GUI)" })
+
+-- Main
+local tabMain = window.new({ text = "Main" })
+do
+    local discord = tabMain.new("button", { text = "Discord" })
+    discord.event:Connect(function()
+        setclipboard("https://discord.gg/gpKfZqnpnp")
+        task.spawn(function()
+            request({
+                Url = 'http://127.0.0.1:6463/rpc?v=1',
+                Method = 'POST',
+                Headers = {['Content-Type'] = 'application/json', Origin = 'https://discord.com'},
+                Body = HttpService:JSONEncode({
+                    cmd = 'INVITE_BROWSER', nonce = HttpService:GenerateGUID(false),
+                    args = {code = "gpKfZqnpnp"}
                 })
+            })
+        end)
+    end)
+    tabMain.new("label", { text = "Current Version : " .. Version })
+    tabMain.new("label", { text = "Credits : kirilldk20" })
+    tabMain.new("label", { text = "Platform: " .. (isMobile and "Mobile" or "PC") })
+end
 
-                Iris.Tree({"Xray"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.espXray })
-                    if not isMobile then
-                        Iris.InputText({"Key"}, { text = S.espXrayKey })
-                        Iris.ComboArray({"Mode"}, { index = S.espXrayMode }, { "Hold", "Toggle" })
-                    end
-                    Iris.SliderNum({"Transparency", 0.01, 0, 1}, { number = S.espXrayTransparency })
-                    Iris.SliderNum({"Xray Distance", 10, 10, 5000}, { number = S.espXrayDistance })
-                    Iris.Text({"Walls become semi-transparent"})
-                end
-                Iris.End()
+-- ============================================================
+-- Вкладка Combat
+-- ============================================================
+local tabCombat = window.new({ text = "Combat" })
 
-                Iris.Tree({"Box ESP"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.espBox })
-                    Iris.Checkbox({"Use ESP Color"}, { isChecked = S.espBoxUseESP })
-                    Iris.InputColor3({"Box Color"}, { color = S.espBoxColor })
-                end
-                Iris.End()
+-- Aimbot
+local folderAimbot = tabCombat.new("folder", { text = "Aimbot" })
+folderAimbot.open()
+do
+    local sw = folderAimbot.new("switch", { text = "Enable" })
+    sw.set(S.aimbot:get())
+    sw.event:Connect(function(state) S.aimbot:set(state) end)
 
-                Iris.Tree({"Skeleton ESP"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.espSkeleton })
-                    Iris.Checkbox({"Use ESP Color"}, { isChecked = S.espSkeletonUseESP })
-                    Iris.InputColor3({"Skeleton Color"}, { color = S.espSkeletonColor })
-                end
-                Iris.End()
+    if not isMobile then
+        -- Key: dropdown
+        local keyList = {"E","Q","R","F","G","C","V","B","T","X","Z"}
+        local ddKey = folderAimbot.new("dropdown", { text = "Key" })
+        for _, k in ipairs(keyList) do ddKey.new(k) end
+        ddKey.event:Connect(function(sel) S.aimbotKey:set(sel) end)
+        ddKey:set(S.aimbotKey:get())
 
-                Iris.Tree({"Tracers"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.espTracers })
-                    Iris.Checkbox({"Use ESP Color"}, { isChecked = S.espTracerUseESP })
-                    Iris.InputColor3({"Tracer Color"}, { color = S.espTracerColor })
-                    Iris.ComboArray({"Origin"}, { index = S.espTracerOrigin }, { "Bottom", "Center" })
-                end
-                Iris.End()
-
-                Iris.Tree({"Extra ESP"})
-                do
-                    Iris.Checkbox({"Name"}, { isChecked = S.espName })
-                    Iris.Checkbox({"Weapon"}, { isChecked = S.espWeapon })
-                    Iris.Checkbox({"Health"}, { isChecked = S.espHealth })
-                    Iris.Checkbox({"Distance"}, { isChecked = S.espDistance })
-                end
-                Iris.End()
-
-                Iris.Tree({"Resource ESP"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.espResources })
-                    Iris.Checkbox({"Box"}, { isChecked = S.espResBox })
-                    Iris.Checkbox({"Name"}, { isChecked = S.espResName })
-                    Iris.Checkbox({"Distance"}, { isChecked = S.espResDistance })
-                    Iris.Checkbox({"Highlight"}, { isChecked = S.espResHighlight })
-                    Iris.SliderNum({"HL Fill Transparency", 0.01, 0, 1}, { number = S.espResHighlightFillTransparency })
-                    Iris.SliderNum({"HL Outline Transparency", 0.01, 0, 1}, { number = S.espResHighlightOutlineTransparency })
-                    Iris.InputColor3({"Trees Color"}, { color = S.espResColorTrees })
-                    Iris.InputColor3({"StoneRock Color"}, { color = S.espResColorStone })
-                    Iris.InputColor3({"MetalOre Color"}, { color = S.espResColorMetal })
-                    Iris.InputColor3({"SulfurOre Color"}, { color = S.espResColorSulfur })
-                    Iris.InputColor3({"HQOre Color"}, { color = S.espResColorHQ })
-                    Iris.InputColor3({"HQMore Color"}, { color = S.espResColorHQMore })
-                    Iris.InputColor3({"Other Color"}, { color = S.espResColorOther })
-                    Iris.SliderNum({"Max Distance", 10, 10, 1000}, { number = S.espResMaxDistance })
-                end
-                Iris.End()
-
-                Iris.Tree({"Manage Team"})
-                do
-                    Iris.InputText({"Player Nickname"}, { text = S.teamNick })
-                    local function isInTeam(name)
-                        for _, n in ipairs(S.teamPlayers:get()) do
-                            if n == name then return true end
-                        end
-                        return false
-                    end
-                    if Iris.Button({"Add"}).clicked() then
-                        local n = (S.teamNick:get() or ""):match("^%s*(.-)%s*$")
-                        if n ~= "" and not isInTeam(n) then
-                            local newList = {}
-                            for _, v in ipairs(S.teamPlayers:get()) do table.insert(newList, v) end
-                            table.insert(newList, n)
-                            S.teamPlayers:set(newList)
-                            updateESP()
-                        end
-                    end
-                    if Iris.Button({"Remove"}).clicked() then
-                        local n = (S.teamNick:get() or ""):match("^%s*(.-)%s*$")
-                        if n ~= "" and isInTeam(n) then
-                            local newList = {}
-                            for _, v in ipairs(S.teamPlayers:get()) do
-                                if v ~= n then table.insert(newList, v) end
-                            end
-                            S.teamPlayers:set(newList)
-                            updateESP()
-                        end
-                    end
-                    Iris.Separator()
-                    if Iris.Button({"Clear Team"}).clicked() then
-                        S.teamPlayers:set({})
-                        updateESP()
-                    end
-                    if Iris.Button({"Remove Offline"}).clicked() then
-                        local newList = {}
-                        for _, n in ipairs(S.teamPlayers:get()) do
-                            if Players:FindFirstChild(n) then table.insert(newList, n) end
-                        end
-                        S.teamPlayers:set(newList)
-                        updateESP()
-                    end
-                    local cur = S.teamPlayers:get()
-                    Iris.Text({"Current Teammates (" .. tostring(#cur) .. "):"})
-                    if #cur == 0 then
-                        Iris.Text({"- none"})
-                    else
-                        for _, n in ipairs(cur) do Iris.Text({"- " .. n}) end
-                    end
-                end
-                Iris.End()
-
-                local cE = espColorPicker.color:get()
-                local cS = sleeperColorPicker.color:get()
-                local cT = teamColorPicker.color:get()
-                if espPlayers.checked() or espPlayers.unchecked() or S.espColor:get() ~= cE or S.sleeperColor:get() ~= cS or S.teamColor:get() ~= cT then
-                    S.espColor:set(cE) S.sleeperColor:set(cS) S.teamColor:set(cT) updateESP()
-                end
-            end
-            Iris.End()
-
-            Iris.CollapsingHeader({"Misc"})
-            do
-                Iris.Checkbox({"Zoom"}, { isChecked = S.zoomEnabled })
-                if not isMobile then
-                    Iris.InputText({"Zoom Key"}, { text = S.zoomKey })
-                    Iris.ComboArray({"Zoom Mode"}, { index = S.zoomMode }, { "Hold", "Toggle" })
-                end
-                Iris.SliderNum({"Zoom Amount", 1, 10, 120}, { number = S.zoomAmount })
-                Iris.Checkbox({"Jump Limiter"}, { isChecked = S.disableJumpLimiter })
-                Iris.Checkbox({"Footsteps"}, { isChecked = S.disableFootsteps })
-
-                Iris.Checkbox({"Drop To Floor"}, { isChecked = S.floorDropEnabled })
-                if not isMobile then
-                    Iris.InputText({"Drop Key"}, { text = S.floorDropKey })
-                    Iris.ComboArray({"Drop Mode"}, { index = S.floorDropMode }, { "Hold", "Toggle" })
-                end
-
-                Iris.Checkbox({"Disable Animate"}, { isChecked = S.disableAnimate })
-
-                Iris.Tree({"Custom Animation Loader"})
-                do
-                    Iris.InputText({"Asset ID"}, { text = S.animLoaderId })
-                    Iris.SliderNum({"Speed", 0.1, 0, 10}, { number = S.animLoaderSpeed })
-                    Iris.Checkbox({"Overlay"}, { isChecked = S.animLoaderOverlay })
-
-                    if Iris.Button({"Play Animation"}).clicked() then
-                        loadCustomAnimation()
-                    end
-                    if Iris.Button({"Stop Animation"}).clicked() then
-                        stopCustomAnimation()
-                    end
-                end
-                Iris.End()
-
-                Iris.Tree({"Auto Farm Resource"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.autoFarm })
-                    Iris.SliderNum({"Max Distance", 1, 1, 100}, { number = S.autoFarmDistance })
-                    Iris.SliderNum({"Swing Delay (s)", 0.05, 0.05, 2}, { number = S.autoFarmDelay })
-                    Iris.Checkbox({"Show Target"}, { isChecked = S.autoFarmShowTarget })
-                end
-                Iris.End()
-
-                Iris.Tree({"Long Neck"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.longNeck })
-                    Iris.SliderNum({"Height", 1, 1, 50}, { number = S.longNeckHeight })
-                end
-                Iris.End()
-
-                Iris.Tree({"Fly"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.flyEnabled })
-                    if not isMobile then
-                        Iris.InputText({"Key"}, { text = S.flyKey })
-                        Iris.ComboArray({"Mode"}, { index = S.flyMode }, { "Toggle", "Hold" })
-                    end
-                    Iris.SliderNum({"Speed", 1, 5, 500}, { number = S.flySpeed })
-                    Iris.Text({"WASD: move | Space: up | Ctrl/Shift: down"})
-                end
-                Iris.End()
-
-                Iris.Tree({"Noclip"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.noclipEnabled })
-                    if not isMobile then
-                        Iris.InputText({"Key"}, { text = S.noclipKey })
-                        Iris.ComboArray({"Mode"}, { index = S.noclipMode }, { "Toggle", "Hold" })
-                    end
-                    Iris.Text({"Walk through walls"})
-                end
-                Iris.End()
-
-                Iris.Tree({"Freecam"})
-                do
-                    Iris.Checkbox({"Enable"}, { isChecked = S.freecamEnabled })
-                    if not isMobile then
-                        Iris.InputText({"Key"}, { text = S.freecamKey })
-                        Iris.ComboArray({"Mode"}, { index = S.freecamMode }, { "Toggle", "Hold" })
-                    end
-                    Iris.Text({"WASD/QE/Up/Down: move | Shift: slow | Mouse: pan"})
-                end
-                Iris.End()
-
-                Iris.Tree({"Inventory Buttons"})
-                do
-                    Iris.Checkbox({"Drop All (slots 1-30)"}, { isChecked = S.dropAllButton })
-                    Iris.Checkbox({"Drop Inventory (slots 7-24)"}, { isChecked = S.dropInvButton })
-                    Iris.Text({"Creates buttons near SortMine"})
-                end
-                Iris.End()
-            end
-            Iris.End()
-
-            Iris.CollapsingHeader({"Config"})
-            do
-                Iris.InputText({"New Config Name"}, { text = S.configName })
-                if Iris.Button({"Save"}).clicked() then
-                    local n = S.configName:get()
-                    if n and n ~= "" then task.spawn(function() saveConfig(n) end) end
-                end
-                if Iris.Button({"Refresh"}).clicked() then
-                    task.spawn(function() S.configList:set(getConfigs()) end)
-                end
-
-                Iris.Separator()
-                Iris.Text({"--- Load Config ---"})
-                local list = S.configList:get()
-                local combo = Iris.ComboArray({"Available Configs"}, { index = S.selectedConfig }, list)
-                if combo.closed() then
-                    local sel = S.selectedConfig:get()
-                    if sel and sel ~= "" then task.spawn(function() loadConfig(sel) end) end
-                end
-
-                Iris.Separator()
-                Iris.Text({"--- Manage Selected ---"})
-                local sel = S.selectedConfig:get()
-                local hasSel = sel and sel ~= "" and configExists(sel)
-                if not hasSel then
-                    Iris.Text({"No config selected"})
-                else
-                    Iris.Text({"Selected: " .. sel})
-                    Iris.InputText({"Rename To"}, { text = S.renameName })
-                    if Iris.Button({"Rename"}).clicked() then
-                        local newName = S.renameName:get()
-                        if newName and newName ~= "" and newName ~= sel then
-                            task.spawn(function()
-                                if renameConfig(sel, newName) then S.renameName:set("") end
-                            end)
-                        end
-                    end
-                    if Iris.Button({"Duplicate"}).clicked() then
-                        task.spawn(function() duplicateConfig(sel) end)
-                    end
-
-                    Iris.Separator()
-                    local now = os.clock()
-                    local isPending = deleteConfirm.pending == sel and (now - deleteConfirm.at) < 3
-                    if isPending then
-                        Iris.PushConfig({ TextColor = Color3.fromRGB(255, 200, 50) })
-                        Iris.Text({"Click again to confirm delete"})
-                        Iris.PopConfig()
-                    end
-                    if Iris.Button({isPending and "Confirm Delete" or "Delete"}).clicked() then
-                        if isPending then
-                            task.spawn(function() deleteConfig(sel) end)
-                            deleteConfirm.pending = nil
-                            deleteConfirm.at = 0
-                        else
-                            deleteConfirm.pending = sel
-                            deleteConfirm.at = now
-                        end
-                    end
-                end
-                Iris.Separator()
-                Iris.Text({"Total: " .. tostring(#list) .. " config(s)"})
-            end
-            Iris.End()
-
-            Iris.CollapsingHeader({"Settings"})
-            do
-                local ts = Iris.ComboArray({"Theme"}, { index = S.theme }, { "Black", "White", "Purple", "Blue", "Red" })
-                if ts.closed() then
-                    local sel = S.theme:get()
-                    if sel and Themes[sel] then Iris.UpdateGlobalConfig(Themes[sel]) end
-                end
-                Iris.Checkbox({"Custom Cursor"}, { isChecked = S.cursorEnabled })
-                Iris.ComboArray({"Cursor Style"}, { index = S.cursorStyle }, { "Crosshair", "Dot" })
-                Iris.InputColor3({"Cursor Color"}, { color = S.cursorColor })
-                Iris.SliderNum({"Cursor Size", 1, 1, 20}, { number = S.cursorSize })
-                if not isMobile then Iris.InputText({"Toggle Key"}, { text = S.toggleKey }) end
-                Iris.Checkbox({"Show Watermark"}, { isChecked = S.watermarkVisible })
-                Iris.Separator()
-                if Iris.Button({"Apply Toggle Key"}).clicked() then
-                    if getgenv().BismuthKeyConnection then getgenv().BismuthKeyConnection:Disconnect() end
-                    local nk = S.toggleKey:get()
-                    getgenv().BismuthKeyConnection = UserInputService.InputBegan:Connect(function(input, p)
-                        if not p and getInputKey(input, nk) then S.guiVisible:set(not S.guiVisible:get()) end
-                    end)
-                end
-                Iris.Separator()
-                if Iris.Button({"Unload GUI"}).clicked() then
-                    S.guiVisible:set(false)
-                    S.watermarkVisible:set(false)
-                    task.defer(unloadGui)
-                end
-            end
-            Iris.End()
-        end
-        Iris.End()
+        local ddMode = folderAimbot.new("dropdown", { text = "Mode" })
+        ddMode.new("Hold") ddMode.new("Toggle")
+        ddMode.event:Connect(function(sel) S.aimbotMode:set(sel) end)
+        ddMode.set(S.aimbotMode:get())
     end
 
-    if mainWindow and mainWindow.closed and mainWindow.closed() then
-        S.guiVisible:set(false)
-        S.watermarkVisible:set(false)
-        task.defer(unloadGui)
+    local ddPart = folderAimbot.new("dropdown", { text = "Aim Part" })
+    for _, p in ipairs({"Head","UpperTorso","LowerTorso","HumanoidRootPart","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot"}) do
+        ddPart.new(p)
+    end
+    ddPart.event:Connect(function(sel) S.aimPart:set(sel) end)
+    ddPart.set(S.aimPart:get())
+
+    local slFov = folderAimbot.new("slider", { text = "FOV", min = 0, max = 500, value = S.fovAim:get(), rounding = 0 })
+    slFov.event:Connect(function(v) S.fovAim:set(v) end)
+
+    local slDist = folderAimbot.new("slider", { text = "Max Distance", min = 0, max = 2000, value = S.aimbotMaxDistance:get(), rounding = 0 })
+    slDist.event:Connect(function(v) S.aimbotMaxDistance:set(v) end)
+
+    local slSmooth = folderAimbot.new("slider", { text = "Smoothness", min = 0, max = 1, value = S.aimbotSmoothness:get(), rounding = 2 })
+    slSmooth.event:Connect(function(v) S.aimbotSmoothness:set(v) end)
+
+    local ddPred = folderAimbot.new("dropdown", { text = "Prediction" })
+    ddPred.new("auto") ddPred.new("manual")
+    ddPred.event:Connect(function(sel) S.aimbotPrediction:set(sel) end)
+    ddPred.set(S.aimbotPrediction:get())
+
+    local slPredTime = folderAimbot.new("slider", { text = "Prediction Time", min = 0, max = 1, value = S.aimbotPredictionTime:get(), rounding = 2 })
+    slPredTime.event:Connect(function(v) S.aimbotPredictionTime:set(v) end)
+
+    local cpFov = folderAimbot.new("color", { text = "FOV Color", color = S.fovColor:get() })
+    cpFov.event:Connect(function(c) S.fovColor:set(c) end)
+
+    local swRainbow = folderAimbot.new("switch", { text = "Rainbow FOV" })
+    swRainbow.set(S.fovRainbow:get())
+    swRainbow.event:Connect(function(state) S.fovRainbow:set(state) end)
+
+    local swTeam = folderAimbot.new("switch", { text = "Team Check" })
+    swTeam.set(S.teamCheck:get())
+    swTeam.event:Connect(function(state) S.teamCheck:set(state) end)
+
+    local swWall = folderAimbot.new("switch", { text = "Wall Check" })
+    swWall.set(S.wallCheck:get())
+    swWall.event:Connect(function(state) S.wallCheck:set(state) end)
+end
+
+-- Silent Aim
+local folderSilent = tabCombat.new("folder", { text = "Silent Aim (Fire + Bow + Double Barrel)" })
+folderSilent.open()
+do
+    local sw = folderSilent.new("switch", { text = "Enable" })
+    sw.set(S.silentAim:get())
+    sw.event:Connect(function(state) S.silentAim:set(state) end)
+
+    if not isMobile then
+        local ddKey = folderSilent.new("dropdown", { text = "Key" })
+        for _, k in ipairs({"E","Q","R","F","G","C","V","B","T","X","Z"}) do ddKey.new(k) end
+        ddKey.event:Connect(function(sel) S.silentAimKey:set(sel) end)
+        ddKey.set(S.silentAimKey:get())
+
+        local ddMode = folderSilent.new("dropdown", { text = "Mode" })
+        ddMode.new("Hold") ddMode.new("Toggle")
+        ddMode.event:Connect(function(sel) S.silentAimMode:set(sel) end)
+        ddMode.set(S.silentAimMode:get())
     end
 
-    if S.watermarkVisible:get() then
-        Iris.Window({"Bismuth | Overlay"}, { size = Iris.State(Vector2.new(360, 820)), position = Iris.State(Vector2.new(20, 20)) })
-        do
-            Iris.Text({HubName .. " " .. Version})
-            Iris.Separator()
+    local ddPart = folderSilent.new("dropdown", { text = "Aim Part" })
+    for _, p in ipairs({"Head","UpperTorso","LowerTorso","HumanoidRootPart","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot"}) do
+        ddPart.new(p)
+    end
+    ddPart.event:Connect(function(sel) S.silentAimPart:set(sel) end)
+    ddPart.set(S.silentAimPart:get())
 
-            Iris.Text({"--- Status ---"})
-            Iris.PushConfig({ TextColor = FireRemote and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Fire Remote: " .. (FireRemote and "OK" or "MISSING")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = HitRemote and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Hit Remote: " .. (HitRemote and "OK" or "MISSING")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = BowFire and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Bow Remote: " .. (BowFire and "OK" or "MISSING")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = DoubleBarrelFire and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Double Barrel Fire: " .. (DoubleBarrelFire and "OK" or "MISSING")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = DoubleBarrelHit and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Double Barrel Hit: " .. (DoubleBarrelHit and "OK" or "MISSING")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = SwingRemote and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Swing Remote: " .. (SwingRemote and "OK" or "MISSING")})
-            Iris.PopConfig()
-            local ping = getPingSeconds() * 1000
-            Iris.Text({string.format("Ping: %.0fms (one-way %.0fms)", ping, ping * 0.5)})
-            Iris.Text({"Platform: " .. (isMobile and "Mobile" or "PC")})
+    local slFov = folderSilent.new("slider", { text = "FOV", min = 0, max = 500, value = S.silentAimFov:get(), rounding = 0 })
+    slFov.event:Connect(function(v) S.silentAimFov:set(v) end)
 
-            Iris.Separator()
-            Iris.Text({"--- Ballistics ---"})
-            Iris.Text({"Bullet Speed: " .. tostring(BULLET_SPEED) .. " studs/s"})
-            Iris.Text({"Bow Speed: " .. tostring(BOW_SPEED) .. " studs/s"})
-            Iris.Text({"Bow Gravity: " .. tostring(BOW_GRAVITY)})
+    local slDist = folderSilent.new("slider", { text = "Max Distance", min = 0, max = 2000, value = S.silentAimMaxDistance:get(), rounding = 0 })
+    slDist.event:Connect(function(v) S.silentAimMaxDistance:set(v) end)
 
-            Iris.Separator()
-            Iris.Text({"--- Aimbot ---"})
-            Iris.PushConfig({ TextColor = S.aimbot:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Enabled [" .. S.aimbotKey:get() .. "]: " .. (S.aimbot:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.Text({"  Mode: " .. S.aimbotMode:get() .. " | Part: " .. S.aimPart:get()})
-            Iris.Text({"  FOV: " .. tostring(S.fovAim:get()) .. " | Max Dist: " .. tostring(S.aimbotMaxDistance:get())})
-            Iris.Text({"  Smoothness: " .. string.format("%.3f", S.aimbotSmoothness:get())})
-            Iris.Text({"  Prediction: " .. S.aimbotPrediction:get() .. (S.aimbotPrediction:get() == "manual" and (" | Time: " .. tostring(S.aimbotPredictionTime:get()) .. "s") or "")})
-            Iris.Text({"  Team Check: " .. (S.teamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.wallCheck:get() and "ON" or "OFF")})
+    local ddSeed = folderSilent.new("dropdown", { text = "Seed" })
+    for _, s in ipairs({"auto","1","2","3","4","5"}) do ddSeed.new(s) end
+    ddSeed.event:Connect(function(sel) S.silentAimSeed:set(sel) end)
+    ddSeed.set(S.silentAimSeed:get())
 
-            Iris.Separator()
-            Iris.Text({"--- Silent Aim ---"})
-            Iris.PushConfig({ TextColor = S.silentAim:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Enabled [" .. S.silentAimKey:get() .. "]: " .. (S.silentAim:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.Text({"  Weapon: " .. tostring(getEquippedWeaponType() or "none")})
-            Iris.Text({"  Mode: " .. S.silentAimMode:get() .. " | Part: " .. S.silentAimPart:get()})
-            Iris.Text({"  FOV: " .. tostring(S.silentAimFov:get()) .. " | Max Dist: " .. tostring(S.silentAimMaxDistance:get())})
-            Iris.Text({"  Auto Fire: " .. (S.silentAimAutoFire:get() and "ON" or "OFF") .. " | Rate: " .. tostring(S.silentAimFireRate:get()) .. " shots/s"})
-            Iris.Text({"  Seed: " .. tostring(S.silentAimSeed:get())})
-            Iris.Text({"  Prediction: " .. S.silentAimPrediction:get() .. (S.silentAimPrediction:get() == "manual" and (" | Time: " .. tostring(S.silentAimPredictionTime:get()) .. "s") or "")})
-            Iris.Text({"  Team Check: " .. (S.silentAimTeamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.silentAimWallCheck:get() and "ON" or "OFF")})
-            Iris.PushConfig({ TextColor = S.silentAimSound:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"  Sound: " .. (S.silentAimSound:get() and ("ON (" .. tostring(S.silentAimSoundId:get()) .. ")") or "OFF")})
-            Iris.PopConfig()
+    local swAuto = folderSilent.new("switch", { text = "Auto Fire" })
+    swAuto.set(S.silentAimAutoFire:get())
+    swAuto.event:Connect(function(state) S.silentAimAutoFire:set(state) end)
 
-            Iris.Separator()
-            Iris.Text({"--- Trigger Bot ---"})
-            Iris.PushConfig({ TextColor = S.triggerBot:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Enabled [" .. S.triggerBotKey:get() .. "]: " .. (S.triggerBot:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.Text({"  Part: " .. S.triggerBotPart:get() .. " | FOV: " .. tostring(S.triggerBotFov:get())})
-            Iris.Text({"  Delay: " .. tostring(S.triggerBotDelay:get()) .. "ms | Seed: " .. tostring(S.triggerBotSeed:get())})
-            Iris.Text({"  Prediction: " .. S.triggerBotPrediction:get()})
-            Iris.Text({"  Team Check: " .. (S.triggerBotTeamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.triggerBotWallCheck:get() and "ON" or "OFF")})
+    local slRate = folderSilent.new("slider", { text = "Fire Rate (shots/s)", min = 1, max = 30, value = S.silentAimFireRate:get(), rounding = 0 })
+    slRate.event:Connect(function(v) S.silentAimFireRate:set(v) end)
 
-            Iris.Separator()
-            Iris.Text({"--- Ray Visualizer ---"})
-            Iris.PushConfig({ TextColor = S.showRay:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Show Ray: " .. (S.showRay:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            local rc = S.rayColor:get()
-            Iris.Text({"  Duration: " .. tostring(S.rayLength:get()) .. "s"})
-            Iris.Text({string.format("  Color: RGB(%d, %d, %d)", math.floor(rc.R * 255), math.floor(rc.G * 255), math.floor(rc.B * 255))})
+    local ddPred = folderSilent.new("dropdown", { text = "Prediction" })
+    ddPred.new("auto") ddPred.new("manual")
+    ddPred.event:Connect(function(sel) S.silentAimPrediction:set(sel) end)
+    ddPred.set(S.silentAimPrediction:get())
 
-            Iris.Separator()
-            Iris.Text({"--- Auto Farm ---"})
-            Iris.PushConfig({ TextColor = S.autoFarm:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Enabled: " .. (S.autoFarm:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.Text({"  Max Dist: " .. tostring(S.autoFarmDistance:get())})
-            Iris.Text({"  Delay: " .. string.format("%.2fs", S.autoFarmDelay:get())})
-            Iris.Text({"  Show Target: " .. (S.autoFarmShowTarget:get() and "ON" or "OFF")})
+    local slPredTime = folderSilent.new("slider", { text = "Prediction Time", min = 0, max = 1, value = S.silentAimPredictionTime:get(), rounding = 2 })
+    slPredTime.event:Connect(function(v) S.silentAimPredictionTime:set(v) end)
 
-            Iris.Separator()
-            Iris.Text({"--- ESP Players ---"})
-            Iris.PushConfig({ TextColor = S.espPlayers:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Players ESP: " .. (S.espPlayers:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.Text({"  Max Distance: " .. tostring(S.espMaxDistance:get())})
-            Iris.Text({"  Box: " .. (S.espBox:get() and "ON" or "OFF") .. " | Skel: " .. (S.espSkeleton:get() and "ON" or "OFF")})
-            Iris.Text({"  Tracers: " .. (S.espTracers:get() and "ON" or "OFF") .. " | Origin: " .. S.espTracerOrigin:get()})
-            Iris.Text({"  Name: " .. (S.espName:get() and "ON" or "OFF") .. " | Weapon: " .. (S.espWeapon:get() and "ON" or "OFF")})
-            Iris.Text({"  Health: " .. (S.espHealth:get() and "ON" or "OFF") .. " | Dist: " .. (S.espDistance:get() and "ON" or "OFF")})
-            Iris.Text({"  Team Count: " .. tostring(#S.teamPlayers:get())})
+    local swTeam = folderSilent.new("switch", { text = "Team Check" })
+    swTeam.set(S.silentAimTeamCheck:get())
+    swTeam.event:Connect(function(state) S.silentAimTeamCheck:set(state) end)
 
-            Iris.Separator()
-            Iris.Text({"--- Xray ---"})
-            Iris.PushConfig({ TextColor = S.espXray:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Enabled [" .. S.espXrayKey:get() .. "]: " .. (S.espXray:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.Text({"  Mode: " .. S.espXrayMode:get() .. " | Transparency: " .. tostring(S.espXrayTransparency:get())})
-            Iris.Text({"  Xray Distance: " .. tostring(S.espXrayDistance:get())})
+    local swWall = folderSilent.new("switch", { text = "Wall Check" })
+    swWall.set(S.silentAimWallCheck:get())
+    swWall.event:Connect(function(state) S.silentAimWallCheck:set(state) end)
 
-            Iris.Separator()
-            Iris.Text({"--- Resource ESP ---"})
-            Iris.PushConfig({ TextColor = S.espResources:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Enabled: " .. (S.espResources:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.Text({"  Box: " .. (S.espResBox:get() and "ON" or "OFF") .. " | Name: " .. (S.espResName:get() and "ON" or "OFF") .. " | Dist: " .. (S.espResDistance:get() and "ON" or "OFF")})
-            Iris.Text({"  Highlight: " .. (S.espResHighlight:get() and "ON" or "OFF")})
-            Iris.Text({"  HL Fill: " .. tostring(S.espResHighlightFillTransparency:get()) .. " | HL Outline: " .. tostring(S.espResHighlightOutlineTransparency:get())})
-            Iris.Text({"  Max Distance: " .. tostring(S.espResMaxDistance:get())})
+    folderSilent.new("label", { text = "Shot Sound" })
+    local swSound = folderSilent.new("switch", { text = "Sound Enabled" })
+    swSound.set(S.silentAimSound:get())
+    swSound.event:Connect(function(state) S.silentAimSound:set(state) end)
 
-            Iris.Separator()
-            Iris.Text({"--- Lighting & Camera ---"})
-            Iris.PushConfig({ TextColor = S.fullbright:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Fullbright: " .. (S.fullbright:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.noFog:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"No Fog: " .. (S.noFog:get() and "ON" or "OFF")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.fovEnabled:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"FOV Changer: " .. (S.fovEnabled:get() and ("ON (" .. tostring(S.fovValue:get()) .. ")") or "OFF")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.zoomEnabled:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Zoom [" .. S.zoomKey:get() .. "]: " .. (S.zoomEnabled:get() and ("ON (" .. tostring(S.zoomAmount:get()) .. ")") or "OFF")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.longNeck:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Long Neck: " .. (S.longNeck:get() and ("ON (" .. tostring(S.longNeckHeight:get()) .. ")") or "OFF")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.disableJumpLimiter:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Jump Limiter: " .. (S.disableJumpLimiter:get() and "OFF" or "ACTIVE")})
-            Iris.PopConfig()
-            Iris.PushConfig({ TextColor = S.disableFootsteps:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
-            Iris.Text({"Footsteps: " .. (S.disableFootsteps:get() and "OFF" or "ACTIVE")})
-            Iris.PopConfig()
+    local ddSoundId = folderSilent.new("dropdown", { text = "Sound ID" })
+    for _, id in ipairs({"138656262630730","rbxassetid://138656262630730","rbxassetid://1234567890","rbxassetid://9876543210"}) do ddSoundId.new(id) end
+    ddSoundId.event:Connect(function(sel) S.silentAimSoundId:set(sel) end)
+    ddSoundId.set(S.silentAimSoundId:get())
 
-            Iris.Separator()
-            Iris.Text({"--- Movement ---"})
-            local flyPerm = S.flyEnabled:get()
-            local flyOn = flyPerm and S.flyActive:get()
-            local flyCol = flyOn and Color3.fromRGB(0, 255, 0) or (flyPerm and Color3.fromRGB(255, 255, 0) or Color3.fromRGB(255, 50, 50))
-            Iris.PushConfig({ TextColor = flyCol })
-            Iris.Text({"Fly [" .. S.flyKey:get() .. "]: " .. (flyOn and ("ON (" .. tostring(S.flySpeed:get()) .. ")") or (flyPerm and "READY" or "OFF"))})
-            Iris.PopConfig()
-            Iris.Text({"  Mode: " .. S.flyMode:get()})
+    local slVol = folderSilent.new("slider", { text = "Sound Volume", min = 0, max = 5, value = S.silentAimSoundVolume:get(), rounding = 2 })
+    slVol.event:Connect(function(v) S.silentAimSoundVolume:set(v) end)
 
-            local ncPerm = S.noclipEnabled:get()
-            local ncOn = ncPerm and S.noclipActive:get()
-            local ncCol = ncOn and Color3.fromRGB(0, 255, 0) or (ncPerm and Color3.fromRGB(255, 255, 0) or Color3.fromRGB(255, 50, 50))
-            Iris.PushConfig({ TextColor = ncCol })
-            Iris.Text({"Noclip [" .. S.noclipKey:get() .. "]: " .. (ncOn and "ON" or (ncPerm and "READY" or "OFF"))})
-            Iris.PopConfig()
-            Iris.Text({"  Mode: " .. S.noclipMode:get()})
+    local btnTest = folderSilent.new("button", { text = "Test Sound" })
+    btnTest.event:Connect(function() playSilentAimSound() end)
+end
 
-            Iris.Separator()
-            Iris.Text({"--- Settings ---"})
-            Iris.Text({"Theme: " .. S.theme:get()})
-            Iris.Text({"Cursor: " .. S.cursorStyle:get() .. " | Size: " .. tostring(S.cursorSize:get()) .. " | Enabled: " .. (S.cursorEnabled:get() and "ON" or "OFF")})
-            Iris.Text({"Toggle Key: " .. S.toggleKey:get()})
-            Iris.Text({"Config: " .. S.configName:get() .. " (" .. tostring(#S.configList:get()) .. " saved)"})
-            Iris.Text({"GUI Visible: " .. (S.guiVisible:get() and "ON" or "OFF")})
+-- Trigger Bot
+local folderTrigger = tabCombat.new("folder", { text = "Trigger Bot (Fire remote)" })
+folderTrigger.open()
+do
+    local sw = folderTrigger.new("switch", { text = "Enable" })
+    sw.set(S.triggerBot:get())
+    sw.event:Connect(function(state) S.triggerBot:set(state) end)
+
+    if not isMobile then
+        local ddKey = folderTrigger.new("dropdown", { text = "Key" })
+        for _, k in ipairs({"E","Q","R","F","G","C","V","B","T","X","Z"}) do ddKey.new(k) end
+        ddKey.event:Connect(function(sel) S.triggerBotKey:set(sel) end)
+        ddKey.set(S.triggerBotKey:get())
+    end
+
+    local ddPart = folderTrigger.new("dropdown", { text = "Aim Part" })
+    for _, p in ipairs({"Head","UpperTorso","LowerTorso","HumanoidRootPart","LeftUpperArm","LeftLowerArm","LeftHand","RightUpperArm","RightLowerArm","RightHand","LeftUpperLeg","LeftLowerLeg","LeftFoot","RightUpperLeg","RightLowerLeg","RightFoot"}) do
+        ddPart.new(p)
+    end
+    ddPart.event:Connect(function(sel) S.triggerBotPart:set(sel) end)
+    ddPart.set(S.triggerBotPart:get())
+
+    local slFov = folderTrigger.new("slider", { text = "FOV", min = 0, max = 50, value = S.triggerBotFov:get(), rounding = 0 })
+    slFov.event:Connect(function(v) S.triggerBotFov:set(v) end)
+
+    local slDelay = folderTrigger.new("slider", { text = "Delay (ms)", min = 0, max = 500, value = S.triggerBotDelay:get(), rounding = 0 })
+    slDelay.event:Connect(function(v) S.triggerBotDelay:set(v) end)
+
+    local ddSeed = folderTrigger.new("dropdown", { text = "Seed" })
+    for _, s in ipairs({"auto","1","2","3","4","5"}) do ddSeed.new(s) end
+    ddSeed.event:Connect(function(sel) S.triggerBotSeed:set(sel) end)
+    ddSeed.set(S.triggerBotSeed:get())
+
+    local ddPred = folderTrigger.new("dropdown", { text = "Prediction" })
+    ddPred.new("auto") ddPred.new("manual")
+    ddPred.event:Connect(function(sel) S.triggerBotPrediction:set(sel) end)
+    ddPred.set(S.triggerBotPrediction:get())
+
+    local swTeam = folderTrigger.new("switch", { text = "Team Check" })
+    swTeam.set(S.triggerBotTeamCheck:get())
+    swTeam.event:Connect(function(state) S.triggerBotTeamCheck:set(state) end)
+
+    local swWall = folderTrigger.new("switch", { text = "Wall Check" })
+    swWall.set(S.triggerBotWallCheck:get())
+    swWall.event:Connect(function(state) S.triggerBotWallCheck:set(state) end)
+end
+
+-- Ray Visualizer
+local folderRay = tabCombat.new("folder", { text = "Ray Visualizer" })
+folderRay.open()
+do
+    local sw = folderRay.new("switch", { text = "Show Ray" })
+    sw.set(S.showRay:get())
+    sw.event:Connect(function(state) S.showRay:set(state) end)
+
+    local cp = folderRay.new("color", { text = "Ray Color", color = S.rayColor:get() })
+    cp.event:Connect(function(c) S.rayColor:set(c) end)
+
+    local sl = folderRay.new("slider", { text = "Ray Duration", min = 0.1, max = 5, value = S.rayLength:get(), rounding = 1 })
+    sl.event:Connect(function(v) S.rayLength:set(v) end)
+end
+
+-- ============================================================
+-- Вкладка Visual
+-- ============================================================
+local tabVisual = window.new({ text = "Visual" })
+
+do
+    local cpESP = tabVisual.new("color", { text = "ESP Color", color = S.espColor:get() })
+    cpESP.event:Connect(function(c) S.espColor:set(c) end)
+
+    local cpSleeper = tabVisual.new("color", { text = "Sleeper Color", color = S.sleeperColor:get() })
+    cpSleeper.event:Connect(function(c) S.sleeperColor:set(c) end)
+
+    local cpTeam = tabVisual.new("color", { text = "Team Color", color = S.teamColor:get() })
+    cpTeam.event:Connect(function(c) S.teamColor:set(c) end)
+
+    local swNoFog = tabVisual.new("switch", { text = "No Fog" })
+    swNoFog.set(S.noFog:get())
+    swNoFog.event:Connect(function(state) S.noFog:set(state) end)
+
+    local swFull = tabVisual.new("switch", { text = "Fullbright" })
+    swFull.set(S.fullbright:get())
+    swFull.event:Connect(function(state) S.fullbright:set(state) end)
+
+    local swFov = tabVisual.new("switch", { text = "FOV Changer" })
+    swFov.set(S.fovEnabled:get())
+    swFov.event:Connect(function(state) S.fovEnabled:set(state) end)
+
+    local slFov = tabVisual.new("slider", { text = "FOV Value", min = 30, max = 120, value = S.fovValue:get(), rounding = 0 })
+    slFov.event:Connect(function(v) S.fovValue:set(v) end)
+
+    local swPlayers = tabVisual.new("switch", { text = "Players ESP" })
+    swPlayers.set(S.espPlayers:get())
+    swPlayers.event:Connect(function(state) S.espPlayers:set(state) end)
+
+    local slDist = tabVisual.new("slider", { text = "Max Distance", min = 10, max = 5000, value = S.espMaxDistance:get(), rounding = 0 })
+    slDist.event:Connect(function(v) S.espMaxDistance:set(v) end)
+
+    local swSky = tabVisual.new("switch", { text = "Skybox Changer" })
+    swSky.set(S.skyboxEnabled:get())
+    swSky.event:Connect(function(state) S.skyboxEnabled:set(state) end)
+
+    local ddSky = tabVisual.new("dropdown", { text = "Skybox Preset" })
+    for _, s in ipairs({"Standard","Among Us","Spongebob","Deep Space","Winter","Clouded Sky"}) do ddSky.new(s) end
+    ddSky.event:Connect(function(sel) S.skyboxPreset:set(sel) end)
+    ddSky.set(S.skyboxPreset:get())
+
+    -- Xray
+    local folderXray = tabVisual.new("folder", { text = "Xray" })
+    folderXray.open()
+    do
+        local sw = folderXray.new("switch", { text = "Enable" })
+        sw.set(S.espXray:get())
+        sw.event:Connect(function(state) S.espXray:set(state) end)
+
+        if not isMobile then
+            local ddKey = folderXray.new("dropdown", { text = "Key" })
+            for _, k in ipairs({"E","Q","R","F","G","C","V","B","T","X","Z"}) do ddKey.new(k) end
+            ddKey.event:Connect(function(sel) S.espXrayKey:set(sel) end)
+            ddKey.set(S.espXrayKey:get())
+
+            local ddMode = folderXray.new("dropdown", { text = "Mode" })
+            ddMode.new("Hold") ddMode.new("Toggle")
+            ddMode.event:Connect(function(sel) S.espXrayMode:set(sel) end)
+            ddMode.set(S.espXrayMode:get())
         end
-        Iris.End()
+
+        local slTrans = folderXray.new("slider", { text = "Transparency", min = 0, max = 1, value = S.espXrayTransparency:get(), rounding = 2 })
+        slTrans.event:Connect(function(v) S.espXrayTransparency:set(v) end)
+
+        local slXrayDist = folderXray.new("slider", { text = "Xray Distance", min = 10, max = 5000, value = S.espXrayDistance:get(), rounding = 0 })
+        slXrayDist.event:Connect(function(v) S.espXrayDistance:set(v) end)
+
+        folderXray.new("label", { text = "Walls become semi-transparent" })
+    end
+
+    -- Box ESP
+    local folderBox = tabVisual.new("folder", { text = "Box ESP" })
+    folderBox.open()
+    do
+        local sw = folderBox.new("switch", { text = "Enable" })
+        sw.set(S.espBox:get())
+        sw.event:Connect(function(state) S.espBox:set(state) end)
+
+        local swUse = folderBox.new("switch", { text = "Use ESP Color" })
+        swUse.set(S.espBoxUseESP:get())
+        swUse.event:Connect(function(state) S.espBoxUseESP:set(state) end)
+
+        local cp = folderBox.new("color", { text = "Box Color", color = S.espBoxColor:get() })
+        cp.event:Connect(function(c) S.espBoxColor:set(c) end)
+    end
+
+    -- Skeleton ESP
+    local folderSkel = tabVisual.new("folder", { text = "Skeleton ESP" })
+    folderSkel.open()
+    do
+        local sw = folderSkel.new("switch", { text = "Enable" })
+        sw.set(S.espSkeleton:get())
+        sw.event:Connect(function(state) S.espSkeleton:set(state) end)
+
+        local swUse = folderSkel.new("switch", { text = "Use ESP Color" })
+        swUse.set(S.espSkeletonUseESP:get())
+        swUse.event:Connect(function(state) S.espSkeletonUseESP:set(state) end)
+
+        local cp = folderSkel.new("color", { text = "Skeleton Color", color = S.espSkeletonColor:get() })
+        cp.event:Connect(function(c) S.espSkeletonColor:set(c) end)
+    end
+
+    -- Tracers
+    local folderTracers = tabVisual.new("folder", { text = "Tracers" })
+    folderTracers.open()
+    do
+        local sw = folderTracers.new("switch", { text = "Enable" })
+        sw.set(S.espTracers:get())
+        sw.event:Connect(function(state) S.espTracers:set(state) end)
+
+        local swUse = folderTracers.new("switch", { text = "Use ESP Color" })
+        swUse.set(S.espTracerUseESP:get())
+        swUse.event:Connect(function(state) S.espTracerUseESP:set(state) end)
+
+        local cp = folderTracers.new("color", { text = "Tracer Color", color = S.espTracerColor:get() })
+        cp.event:Connect(function(c) S.espTracerColor:set(c) end)
+
+        local dd = folderTracers.new("dropdown", { text = "Origin" })
+        dd.new("Bottom") dd.new("Center")
+        dd.event:Connect(function(sel) S.espTracerOrigin:set(sel) end)
+        dd.set(S.espTracerOrigin:get())
+    end
+
+    -- Extra ESP
+    local folderExtra = tabVisual.new("folder", { text = "Extra ESP" })
+    folderExtra.open()
+    do
+        local swName = folderExtra.new("switch", { text = "Name" })
+        swName.set(S.espName:get())
+        swName.event:Connect(function(state) S.espName:set(state) end)
+
+        local swWeapon = folderExtra.new("switch", { text = "Weapon" })
+        swWeapon.set(S.espWeapon:get())
+        swWeapon.event:Connect(function(state) S.espWeapon:set(state) end)
+
+        local swHealth = folderExtra.new("switch", { text = "Health" })
+        swHealth.set(S.espHealth:get())
+        swHealth.event:Connect(function(state) S.espHealth:set(state) end)
+
+        local swDist = folderExtra.new("switch", { text = "Distance" })
+        swDist.set(S.espDistance:get())
+        swDist.event:Connect(function(state) S.espDistance:set(state) end)
+    end
+
+    -- Resource ESP
+    local folderRes = tabVisual.new("folder", { text = "Resource ESP" })
+    folderRes.open()
+    do
+        local sw = folderRes.new("switch", { text = "Enable" })
+        sw.set(S.espResources:get())
+        sw.event:Connect(function(state) S.espResources:set(state) end)
+
+        local swBox = folderRes.new("switch", { text = "Box" })
+        swBox.set(S.espResBox:get())
+        swBox.event:Connect(function(state) S.espResBox:set(state) end)
+
+        local swName = folderRes.new("switch", { text = "Name" })
+        swName.set(S.espResName:get())
+        swName.event:Connect(function(state) S.espResName:set(state) end)
+
+        local swDist = folderRes.new("switch", { text = "Distance" })
+        swDist.set(S.espResDistance:get())
+        swDist.event:Connect(function(state) S.espResDistance:set(state) end)
+
+        local swHL = folderRes.new("switch", { text = "Highlight" })
+        swHL.set(S.espResHighlight:get())
+        swHL.event:Connect(function(state) S.espResHighlight:set(state) end)
+
+        local slFill = folderRes.new("slider", { text = "HL Fill Transparency", min = 0, max = 1, value = S.espResHighlightFillTransparency:get(), rounding = 2 })
+        slFill.event:Connect(function(v) S.espResHighlightFillTransparency:set(v) end)
+
+        local slOutline = folderRes.new("slider", { text = "HL Outline Transparency", min = 0, max = 1, value = S.espResHighlightOutlineTransparency:get(), rounding = 2 })
+        slOutline.event:Connect(function(v) S.espResHighlightOutlineTransparency:set(v) end)
+
+        local cpTrees = folderRes.new("color", { text = "Trees Color", color = S.espResColorTrees:get() })
+        cpTrees.event:Connect(function(c) S.espResColorTrees:set(c) end)
+
+        local cpStone = folderRes.new("color", { text = "StoneRock Color", color = S.espResColorStone:get() })
+        cpStone.event:Connect(function(c) S.espResColorStone:set(c) end)
+
+        local cpMetal = folderRes.new("color", { text = "MetalOre Color", color = S.espResColorMetal:get() })
+        cpMetal.event:Connect(function(c) S.espResColorMetal:set(c) end)
+
+        local cpSulfur = folderRes.new("color", { text = "SulfurOre Color", color = S.espResColorSulfur:get() })
+        cpSulfur.event:Connect(function(c) S.espResColorSulfur:set(c) end)
+
+        local cpHQ = folderRes.new("color", { text = "HQOre Color", color = S.espResColorHQ:get() })
+        cpHQ.event:Connect(function(c) S.espResColorHQ:set(c) end)
+
+        local cpHQMore = folderRes.new("color", { text = "HQMore Color", color = S.espResColorHQMore:get() })
+        cpHQMore.event:Connect(function(c) S.espResColorHQMore:set(c) end)
+
+        local cpOther = folderRes.new("color", { text = "Other Color", color = S.espResColorOther:get() })
+        cpOther.event:Connect(function(c) S.espResColorOther:set(c) end)
+
+        local slMax = folderRes.new("slider", { text = "Max Distance", min = 10, max = 1000, value = S.espResMaxDistance:get(), rounding = 0 })
+        slMax.event:Connect(function(v) S.espResMaxDistance:set(v) end)
+    end
+
+    -- Manage Team
+    local folderTeam = tabVisual.new("folder", { text = "Manage Team" })
+    folderTeam.open()
+    do
+        local ddNick = folderTeam.new("dropdown", { text = "Player Nickname" })
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then ddNick.new(plr.Name) end
+        end
+        ddNick.event:Connect(function(sel) S.teamNick:set(sel) end)
+
+        local btnAdd = folderTeam.new("button", { text = "Add" })
+        btnAdd.event:Connect(function()
+            local n = (S.teamNick:get() or ""):match("^%s*(.-)%s*$")
+            if n ~= "" then
+                local found = false
+                for _, v in ipairs(S.teamPlayers:get()) do if v == n then found = true break end end
+                if not found then
+                    local newList = {}
+                    for _, v in ipairs(S.teamPlayers:get()) do table.insert(newList, v) end
+                    table.insert(newList, n)
+                    S.teamPlayers:set(newList)
+                    updateESP()
+                end
+            end
+        end)
+
+        local btnRemove = folderTeam.new("button", { text = "Remove" })
+        btnRemove.event:Connect(function()
+            local n = (S.teamNick:get() or ""):match("^%s*(.-)%s*$")
+            if n ~= "" then
+                local newList = {}
+                for _, v in ipairs(S.teamPlayers:get()) do if v ~= n then table.insert(newList, v) end end
+                S.teamPlayers:set(newList)
+                updateESP()
+            end
+        end)
+
+        folderTeam.new("separator")
+
+        local btnClear = folderTeam.new("button", { text = "Clear Team" })
+        btnClear.event:Connect(function()
+            S.teamPlayers:set({})
+            updateESP()
+        end)
+
+        local btnOffline = folderTeam.new("button", { text = "Remove Offline" })
+        btnOffline.event:Connect(function()
+            local newList = {}
+            for _, n in ipairs(S.teamPlayers:get()) do
+                if Players:FindFirstChild(n) then table.insert(newList, n) end
+            end
+            S.teamPlayers:set(newList)
+            updateESP()
+        end)
+
+        local cur = S.teamPlayers:get()
+        folderTeam.new("label", { text = "Current Teammates (" .. tostring(#cur) .. "):" })
+        if #cur == 0 then
+            folderTeam.new("label", { text = "- none" })
+        else
+            for _, n in ipairs(cur) do folderTeam.new("label", { text = "- " .. n }) end
+        end
     end
 end
 
-local _closeWatcherFired = false
-local _wasGuiVisible = S.guiVisible:get()
-Iris:Connect(function()
-    local nowVis = S.guiVisible:get()
-    if _wasGuiVisible and not nowVis and not _closeWatcherFired then
-        _closeWatcherFired = true
-        task.defer(function()
-            S.watermarkVisible:set(false)
-            unloadGui()
+-- ============================================================
+-- Вкладка Misc
+-- ============================================================
+local tabMisc = window.new({ text = "Misc" })
+
+do
+    local swZoom = tabMisc.new("switch", { text = "Zoom" })
+    swZoom.set(S.zoomEnabled:get())
+    swZoom.event:Connect(function(state) S.zoomEnabled:set(state) end)
+
+    if not isMobile then
+        local ddKey = tabMisc.new("dropdown", { text = "Zoom Key" })
+        for _, k in ipairs({"Z","X","C","V","B","N","M","E","Q","R","F","G"}) do ddKey.new(k) end
+        ddKey.event:Connect(function(sel) S.zoomKey:set(sel) end)
+        ddKey.set(S.zoomKey:get())
+
+        local ddMode = tabMisc.new("dropdown", { text = "Zoom Mode" })
+        ddMode.new("Hold") ddMode.new("Toggle")
+        ddMode.event:Connect(function(sel) S.zoomMode:set(sel) end)
+        ddMode.set(S.zoomMode:get())
+    end
+
+    local slZoom = tabMisc.new("slider", { text = "Zoom Amount", min = 10, max = 120, value = S.zoomAmount:get(), rounding = 0 })
+    slZoom.event:Connect(function(v) S.zoomAmount:set(v) end)
+
+    local swJump = tabMisc.new("switch", { text = "Jump Limiter" })
+    swJump.set(S.disableJumpLimiter:get())
+    swJump.event:Connect(function(state) S.disableJumpLimiter:set(state) end)
+
+    local swFoot = tabMisc.new("switch", { text = "Footsteps" })
+    swFoot.set(S.disableFootsteps:get())
+    swFoot.event:Connect(function(state) S.disableFootsteps:set(state) end)
+
+    local swFloor = tabMisc.new("switch", { text = "Drop To Floor" })
+    swFloor.set(S.floorDropEnabled:get())
+    swFloor.event:Connect(function(state) S.floorDropEnabled:set(state) end)
+
+    if not isMobile then
+        local ddKey = tabMisc.new("dropdown", { text = "Drop Key" })
+        for _, k in ipairs({"H","J","K","L","U","I","O","P","Y","T","R","E"}) do ddKey.new(k) end
+        ddKey.event:Connect(function(sel) S.floorDropKey:set(sel) end)
+        ddKey.set(S.floorDropKey:get())
+
+        local ddMode = tabMisc.new("dropdown", { text = "Drop Mode" })
+        ddMode.new("Hold") ddMode.new("Toggle")
+        ddMode.event:Connect(function(sel) S.floorDropMode:set(sel) end)
+        ddMode.set(S.floorDropMode:get())
+    end
+
+    local swAnim = tabMisc.new("switch", { text = "Disable Animate" })
+    swAnim.set(S.disableAnimate:get())
+    swAnim.event:Connect(function(state) S.disableAnimate:set(state) end)
+
+    -- Custom Animation Loader
+    local folderAnim = tabMisc.new("folder", { text = "Custom Animation Loader" })
+    folderAnim.open()
+    do
+        local ddId = folderAnim.new("dropdown", { text = "Asset ID" })
+        for _, id in ipairs({"","rbxassetid://507766666","rbxassetid://507766951","rbxassetid://507766388","rbxassetid://507777826"}) do ddId.new(id) end
+        ddId.event:Connect(function(sel) S.animLoaderId:set(sel) end)
+        ddId.set(S.animLoaderId:get())
+
+        local slSpeed = folderAnim.new("slider", { text = "Speed", min = 0, max = 10, value = S.animLoaderSpeed:get(), rounding = 2 })
+        slSpeed.event:Connect(function(v) S.animLoaderSpeed:set(v) end)
+
+        local swOverlay = folderAnim.new("switch", { text = "Overlay" })
+        swOverlay.set(S.animLoaderOverlay:get())
+        swOverlay.event:Connect(function(state) S.animLoaderOverlay:set(state) end)
+
+        local btnPlay = folderAnim.new("button", { text = "Play Animation" })
+        btnPlay.event:Connect(function() task.spawn(loadCustomAnimation) end)
+
+        local btnStop = folderAnim.new("button", { text = "Stop Animation" })
+        btnStop.event:Connect(function() stopCustomAnimation() end)
+    end
+
+    -- Auto Farm Resource
+    local folderFarm = tabMisc.new("folder", { text = "Auto Farm Resource" })
+    folderFarm.open()
+    do
+        local sw = folderFarm.new("switch", { text = "Enable" })
+        sw.set(S.autoFarm:get())
+        sw.event:Connect(function(state) S.autoFarm:set(state) end)
+
+        local slDist = folderFarm.new("slider", { text = "Max Distance", min = 1, max = 100, value = S.autoFarmDistance:get(), rounding = 0 })
+        slDist.event:Connect(function(v) S.autoFarmDistance:set(v) end)
+
+        local slDelay = folderFarm.new("slider", { text = "Swing Delay (s)", min = 0.05, max = 2, value = S.autoFarmDelay:get(), rounding = 2 })
+        slDelay.event:Connect(function(v) S.autoFarmDelay:set(v) end)
+
+        local swTarget = folderFarm.new("switch", { text = "Show Target" })
+        swTarget.set(S.autoFarmShowTarget:get())
+        swTarget.event:Connect(function(state) S.autoFarmShowTarget:set(state) end)
+    end
+
+    -- Long Neck
+    local folderNeck = tabMisc.new("folder", { text = "Long Neck" })
+    folderNeck.open()
+    do
+        local sw = folderNeck.new("switch", { text = "Enable" })
+        sw.set(S.longNeck:get())
+        sw.event:Connect(function(state) S.longNeck:set(state) end)
+
+        local sl = folderNeck.new("slider", { text = "Height", min = 1, max = 50, value = S.longNeckHeight:get(), rounding = 0 })
+        sl.event:Connect(function(v) S.longNeckHeight:set(v) end)
+    end
+
+    -- Fly
+    local folderFly = tabMisc.new("folder", { text = "Fly" })
+    folderFly.open()
+    do
+        local sw = folderFly.new("switch", { text = "Enable" })
+        sw.set(S.flyEnabled:get())
+        sw.event:Connect(function(state) S.flyEnabled:set(state) end)
+
+        if not isMobile then
+            local ddKey = folderFly.new("dropdown", { text = "Key" })
+            for _, k in ipairs({"G","F","H","J","K","L","V","B","N","M"}) do ddKey.new(k) end
+            ddKey.event:Connect(function(sel) S.flyKey:set(sel) end)
+            ddKey.set(S.flyKey:get())
+
+            local ddMode = folderFly.new("dropdown", { text = "Mode" })
+            ddMode.new("Toggle") ddMode.new("Hold")
+            ddMode.event:Connect(function(sel) S.flyMode:set(sel) end)
+            ddMode.set(S.flyMode:get())
+        end
+
+        local slSpeed = folderFly.new("slider", { text = "Speed", min = 5, max = 500, value = S.flySpeed:get(), rounding = 0 })
+        slSpeed.event:Connect(function(v) S.flySpeed:set(v) end)
+
+        folderFly.new("label", { text = "WASD: move | Space: up | Ctrl/Shift: down" })
+    end
+
+    -- Noclip
+    local folderNoclip = tabMisc.new("folder", { text = "Noclip" })
+    folderNoclip.open()
+    do
+        local sw = folderNoclip.new("switch", { text = "Enable" })
+        sw.set(S.noclipEnabled:get())
+        sw.event:Connect(function(state) S.noclipEnabled:set(state) end)
+
+        if not isMobile then
+            local ddKey = folderNoclip.new("dropdown", { text = "Key" })
+            for _, k in ipairs({"N","M","B","V","C","X","Z","F","G","H"}) do ddKey.new(k) end
+            ddKey.event:Connect(function(sel) S.noclipKey:set(sel) end)
+            ddKey.set(S.noclipKey:get())
+
+            local ddMode = folderNoclip.new("dropdown", { text = "Mode" })
+            ddMode.new("Toggle") ddMode.new("Hold")
+            ddMode.event:Connect(function(sel) S.noclipMode:set(sel) end)
+            ddMode.set(S.noclipMode:get())
+        end
+
+        folderNoclip.new("label", { text = "Walk through walls" })
+    end
+
+    -- Freecam
+    local folderFreecam = tabMisc.new("folder", { text = "Freecam" })
+    folderFreecam.open()
+    do
+        local sw = folderFreecam.new("switch", { text = "Enable" })
+        sw.set(S.freecamEnabled:get())
+        sw.event:Connect(function(state) S.freecamEnabled:set(state) end)
+
+        if not isMobile then
+            local ddKey = folderFreecam.new("dropdown", { text = "Key" })
+            for _, k in ipairs({"F","G","H","J","K","L","V","B","N","M"}) do ddKey.new(k) end
+            ddKey.event:Connect(function(sel) S.freecamKey:set(sel) end)
+            ddKey.set(S.freecamKey:get())
+
+            local ddMode = folderFreecam.new("dropdown", { text = "Mode" })
+            ddMode.new("Toggle") ddMode.new("Hold")
+            ddMode.event:Connect(function(sel) S.freecamMode:set(sel) end)
+            ddMode.set(S.freecamMode:get())
+        end
+
+        folderFreecam.new("label", { text = "WASD/QE/Up/Down: move | Shift: slow | Mouse: pan" })
+    end
+
+    -- Inventory Buttons
+    local folderInv = tabMisc.new("folder", { text = "Inventory Buttons" })
+    folderInv.open()
+    do
+        local swAll = folderInv.new("switch", { text = "Drop All (slots 1-30)" })
+        swAll.set(S.dropAllButton:get())
+        swAll.event:Connect(function(state) S.dropAllButton:set(state) end)
+
+        local swInv = folderInv.new("switch", { text = "Drop Inventory (slots 7-24)" })
+        swInv.set(S.dropInvButton:get())
+        swInv.event:Connect(function(state) S.dropInvButton:set(state) end)
+
+        folderInv.new("label", { text = "Creates buttons near SortMine" })
+    end
+end
+
+-- ============================================================
+-- Вкладка Config
+-- ============================================================
+local tabConfig = window.new({ text = "Config" })
+
+do
+    local ddNew = tabConfig.new("dropdown", { text = "New Config Name" })
+    for _, n in ipairs(getConfigs()) do ddNew.new(n) end
+    ddNew.event:Connect(function(sel) S.configName:set(sel) end)
+    ddNew.set(S.configName:get())
+
+    local btnSave = tabConfig.new("button", { text = "Save" })
+    btnSave.event:Connect(function()
+        local n = S.configName:get()
+        if n and n ~= "" then task.spawn(function() saveConfig(n) end) end
+    end)
+
+    local btnRefresh = tabConfig.new("button", { text = "Refresh" })
+    btnRefresh.event:Connect(function()
+        task.spawn(function() S.configList:set(getConfigs()) end)
+    end)
+
+    tabConfig.new("separator")
+    tabConfig.new("label", { text = "--- Load Config ---" })
+
+    local ddLoad = tabConfig.new("dropdown", { text = "Available Configs" })
+    for _, n in ipairs(S.configList:get()) do ddLoad.new(n) end
+    ddLoad.event:Connect(function(sel)
+        if sel and sel ~= "" then task.spawn(function() loadConfig(sel) end) end
+    end)
+    ddLoad.set(S.selectedConfig:get())
+
+    tabConfig.new("separator")
+    tabConfig.new("label", { text = "--- Manage Selected ---" })
+
+    local sel = S.selectedConfig:get()
+    local hasSel = sel and sel ~= "" and configExists(sel)
+    if not hasSel then
+        tabConfig.new("label", { text = "No config selected" })
+    else
+        tabConfig.new("label", { text = "Selected: " .. sel })
+
+        local ddRename = tabConfig.new("dropdown", { text = "Rename To" })
+        for _, n in ipairs(getConfigs()) do ddRename.new(n) end
+        ddRename.event:Connect(function(newName) S.renameName:set(newName) end)
+        ddRename.set(S.renameName:get())
+
+        local btnRename = tabConfig.new("button", { text = "Rename" })
+        btnRename.event:Connect(function()
+            local newName = S.renameName:get()
+            if newName and newName ~= "" and newName ~= sel then
+                task.spawn(function()
+                    if renameConfig(sel, newName) then S.renameName:set("") end
+                end)
+            end
+        end)
+
+        local btnDup = tabConfig.new("button", { text = "Duplicate" })
+        btnDup.event:Connect(function() task.spawn(function() duplicateConfig(sel) end) end)
+
+        tabConfig.new("separator")
+        local now = os.clock()
+        local isPending = deleteConfirm.pending == sel and (now - deleteConfirm.at) < 3
+        if isPending then
+            tabConfig.new("label", { text = "Click again to confirm delete", color = Color3.fromRGB(255, 200, 50) })
+        end
+        local btnDel = tabConfig.new("button", { text = isPending and "Confirm Delete" or "Delete" })
+        btnDel.event:Connect(function()
+            if isPending then
+                task.spawn(function() deleteConfig(sel) end)
+                deleteConfirm.pending = nil
+                deleteConfirm.at = 0
+            else
+                deleteConfirm.pending = sel
+                deleteConfirm.at = os.clock()
+            end
         end)
     end
-    _wasGuiVisible = nowVis
-end)
 
-Iris:Connect(launch)
+    tabConfig.new("separator")
+    tabConfig.new("label", { text = "Total: " .. tostring(#S.configList:get()) .. " config(s)" })
+end
+
+-- ============================================================
+-- Вкладка Settings
+-- ============================================================
+local tabSettings = window.new({ text = "Settings" })
+
+do
+    -- В rbimgui-2 нет глобальных тем, поэтому выбор темы убран.
+    -- Цвет окна задаётся при создании (window.color).
+
+    local swCursor = tabSettings.new("switch", { text = "Custom Cursor" })
+    swCursor.set(S.cursorEnabled:get())
+    swCursor.event:Connect(function(state) S.cursorEnabled:set(state) end)
+
+    local ddCursorStyle = tabSettings.new("dropdown", { text = "Cursor Style" })
+    ddCursorStyle.new("Crosshair") ddCursorStyle.new("Dot")
+    ddCursorStyle.event:Connect(function(sel) S.cursorStyle:set(sel) end)
+    ddCursorStyle.set(S.cursorStyle:get())
+
+    local cpCursor = tabSettings.new("color", { text = "Cursor Color", color = S.cursorColor:get() })
+    cpCursor.event:Connect(function(c) S.cursorColor:set(c) end)
+
+    local slCursorSize = tabSettings.new("slider", { text = "Cursor Size", min = 1, max = 20, value = S.cursorSize:get(), rounding = 0 })
+    slCursorSize.event:Connect(function(v) S.cursorSize:set(v) end)
+
+    if not isMobile then
+        local ddToggleKey = tabSettings.new("dropdown", { text = "Toggle Key" })
+        for _, k in ipairs({"RightShift","LeftShift","Tab","Backspace","F1","F2","F3","F4"}) do ddToggleKey.new(k) end
+        ddToggleKey.event:Connect(function(sel) S.toggleKey:set(sel) end)
+        ddToggleKey.set(S.toggleKey:get())
+    end
+
+    local swWatermark = tabSettings.new("switch", { text = "Show Watermark" })
+    swWatermark.set(S.watermarkVisible:get())
+    swWatermark.event:Connect(function(state) S.watermarkVisible:set(state) end)
+
+    tabSettings.new("separator")
+
+    local btnApplyToggle = tabSettings.new("button", { text = "Apply Toggle Key" })
+    btnApplyToggle.event:Connect(function()
+        if getgenv().BismuthKeyConnection then getgenv().BismuthKeyConnection:Disconnect() end
+        local nk = S.toggleKey:get()
+        getgenv().BismuthKeyConnection = UserInputService.InputBegan:Connect(function(input, p)
+            if not p and getInputKey(input, nk) then
+                S.guiVisible:set(not S.guiVisible:get())
+                if window and window.isopen ~= nil then
+                    if window.isopen then window:close() else window.open() end
+                end
+            end
+        end)
+    end)
+
+    tabSettings.new("separator")
+
+    local btnUnload = tabSettings.new("button", { text = "Unload GUI" })
+    btnUnload.event:Connect(function()
+        S.guiVisible:set(false)
+        S.watermarkVisible:set(false)
+        task.defer(unloadGui)
+    end)
+end
+
+-- ============================================================
+-- Watermark (отдельное окно)
+-- ============================================================
+local watermarkWindow = nil
+
+local function updateWatermark()
+    if S.watermarkVisible:get() then
+        if not watermarkWindow then
+            watermarkWindow = engine.new({
+                text = "Bismuth | Overlay",
+                size = UDim2.new(0, 360, 0, 820),
+                color = Color3.fromRGB(20, 10, 30),
+            })
+            watermarkWindow.open()
+
+            local wt = watermarkWindow.new({ text = "Status" })
+            wt.new("label", { text = HubName .. " " .. Version })
+            wt.new("separator")
+
+            local function addStatus(label, ok)
+                wt.new("label", { text = label .. ": " .. (ok and "OK" or "MISSING"), color = ok and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+            end
+            addStatus("Fire Remote", FireRemote ~= nil)
+            addStatus("Hit Remote", HitRemote ~= nil)
+            addStatus("Bow Remote", BowFire ~= nil)
+            addStatus("Double Barrel Fire", DoubleBarrelFire ~= nil)
+            addStatus("Double Barrel Hit", DoubleBarrelHit ~= nil)
+            addStatus("Swing Remote", SwingRemote ~= nil)
+
+            local ping = getPingSeconds() * 1000
+            wt.new("label", { text = string.format("Ping: %.0fms (one-way %.0fms)", ping, ping * 0.5) })
+            wt.new("label", { text = "Platform: " .. (isMobile and "Mobile" or "PC") })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Ballistics ---" })
+            wt.new("label", { text = "Bullet Speed: " .. tostring(BULLET_SPEED) .. " studs/s" })
+            wt.new("label", { text = "Bow Speed: " .. tostring(BOW_SPEED) .. " studs/s" })
+            wt.new("label", { text = "Bow Gravity: " .. tostring(BOW_GRAVITY) })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Aimbot ---" })
+            wt.new("label", { text = "Enabled [" .. S.aimbotKey:get() .. "]: " .. (S.aimbot:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Mode: " .. S.aimbotMode:get() .. " | Part: " .. S.aimPart:get() })
+            wt.new("label", { text = "  FOV: " .. tostring(S.fovAim:get()) .. " | Max Dist: " .. tostring(S.aimbotMaxDistance:get()) })
+            wt.new("label", { text = "  Smoothness: " .. string.format("%.3f", S.aimbotSmoothness:get()) })
+            wt.new("label", { text = "  Prediction: " .. S.aimbotPrediction:get() .. (S.aimbotPrediction:get() == "manual" and (" | Time: " .. tostring(S.aimbotPredictionTime:get()) .. "s") or "") })
+            wt.new("label", { text = "  Team Check: " .. (S.teamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.wallCheck:get() and "ON" or "OFF") })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Silent Aim ---" })
+            wt.new("label", { text = "Enabled [" .. S.silentAimKey:get() .. "]: " .. (S.silentAim:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Weapon: " .. tostring(getEquippedWeaponType() or "none") })
+            wt.new("label", { text = "  Mode: " .. S.silentAimMode:get() .. " | Part: " .. S.silentAimPart:get() })
+            wt.new("label", { text = "  FOV: " .. tostring(S.silentAimFov:get()) .. " | Max Dist: " .. tostring(S.silentAimMaxDistance:get()) })
+            wt.new("label", { text = "  Auto Fire: " .. (S.silentAimAutoFire:get() and "ON" or "OFF") .. " | Rate: " .. tostring(S.silentAimFireRate:get()) .. " shots/s" })
+            wt.new("label", { text = "  Seed: " .. tostring(S.silentAimSeed:get()) })
+            wt.new("label", { text = "  Prediction: " .. S.silentAimPrediction:get() .. (S.silentAimPrediction:get() == "manual" and (" | Time: " .. tostring(S.silentAimPredictionTime:get()) .. "s") or "") })
+            wt.new("label", { text = "  Team Check: " .. (S.silentAimTeamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.silentAimWallCheck:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Sound: " .. (S.silentAimSound:get() and ("ON (" .. tostring(S.silentAimSoundId:get()) .. ")") or "OFF"), color = S.silentAimSound:get() and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 50, 50) })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Trigger Bot ---" })
+            wt.new("label", { text = "Enabled [" .. S.triggerBotKey:get() .. "]: " .. (S.triggerBot:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Part: " .. S.triggerBotPart:get() .. " | FOV: " .. tostring(S.triggerBotFov:get()) })
+            wt.new("label", { text = "  Delay: " .. tostring(S.triggerBotDelay:get()) .. "ms | Seed: " .. tostring(S.triggerBotSeed:get()) })
+            wt.new("label", { text = "  Prediction: " .. S.triggerBotPrediction:get() })
+            wt.new("label", { text = "  Team Check: " .. (S.triggerBotTeamCheck:get() and "ON" or "OFF") .. " | Wall Check: " .. (S.triggerBotWallCheck:get() and "ON" or "OFF") })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Ray Visualizer ---" })
+            wt.new("label", { text = "Show Ray: " .. (S.showRay:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Duration: " .. tostring(S.rayLength:get()) .. "s" })
+            local rc = S.rayColor:get()
+            wt.new("label", { text = string.format("  Color: RGB(%d, %d, %d)", math.floor(rc.R * 255), math.floor(rc.G * 255), math.floor(rc.B * 255)) })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Auto Farm ---" })
+            wt.new("label", { text = "Enabled: " .. (S.autoFarm:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Max Dist: " .. tostring(S.autoFarmDistance:get()) })
+            wt.new("label", { text = "  Delay: " .. string.format("%.2fs", S.autoFarmDelay:get()) })
+            wt.new("label", { text = "  Show Target: " .. (S.autoFarmShowTarget:get() and "ON" or "OFF") })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- ESP Players ---" })
+            wt.new("label", { text = "Players ESP: " .. (S.espPlayers:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Max Distance: " .. tostring(S.espMaxDistance:get()) })
+            wt.new("label", { text = "  Box: " .. (S.espBox:get() and "ON" or "OFF") .. " | Skel: " .. (S.espSkeleton:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Tracers: " .. (S.espTracers:get() and "ON" or "OFF") .. " | Origin: " .. S.espTracerOrigin:get() })
+            wt.new("label", { text = "  Name: " .. (S.espName:get() and "ON" or "OFF") .. " | Weapon: " .. (S.espWeapon:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Health: " .. (S.espHealth:get() and "ON" or "OFF") .. " | Dist: " .. (S.espDistance:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Team Count: " .. tostring(#S.teamPlayers:get()) })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Xray ---" })
+            wt.new("label", { text = "Enabled [" .. S.espXrayKey:get() .. "]: " .. (S.espXray:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Mode: " .. S.espXrayMode:get() .. " | Transparency: " .. tostring(S.espXrayTransparency:get()) })
+            wt.new("label", { text = "  Xray Distance: " .. tostring(S.espXrayDistance:get()) })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Resource ESP ---" })
+            wt.new("label", { text = "Enabled: " .. (S.espResources:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Box: " .. (S.espResBox:get() and "ON" or "OFF") .. " | Name: " .. (S.espResName:get() and "ON" or "OFF") .. " | Dist: " .. (S.espResDistance:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  Highlight: " .. (S.espResHighlight:get() and "ON" or "OFF") })
+            wt.new("label", { text = "  HL Fill: " .. tostring(S.espResHighlightFillTransparency:get()) .. " | HL Outline: " .. tostring(S.espResHighlightOutlineTransparency:get()) })
+            wt.new("label", { text = "  Max Distance: " .. tostring(S.espResMaxDistance:get()) })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Lighting & Camera ---" })
+            wt.new("label", { text = "Fullbright: " .. (S.fullbright:get() and "ON" or "OFF") })
+            wt.new("label", { text = "No Fog: " .. (S.noFog:get() and "ON" or "OFF") })
+            wt.new("label", { text = "FOV Changer: " .. (S.fovEnabled:get() and ("ON (" .. tostring(S.fovValue:get()) .. ")") or "OFF") })
+            wt.new("label", { text = "Zoom [" .. S.zoomKey:get() .. "]: " .. (S.zoomEnabled:get() and ("ON (" .. tostring(S.zoomAmount:get()) .. ")") or "OFF") })
+            wt.new("label", { text = "Long Neck: " .. (S.longNeck:get() and ("ON (" .. tostring(S.longNeckHeight:get()) .. ")") or "OFF") })
+            wt.new("label", { text = "Jump Limiter: " .. (S.disableJumpLimiter:get() and "OFF" or "ACTIVE") })
+            wt.new("label", { text = "Footsteps: " .. (S.disableFootsteps:get() and "OFF" or "ACTIVE") })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Movement ---" })
+            local flyPerm = S.flyEnabled:get()
+            local flyOn = flyPerm and S.flyActive:get()
+            wt.new("label", { text = "Fly [" .. S.flyKey:get() .. "]: " .. (flyOn and ("ON (" .. tostring(S.flySpeed:get()) .. ")") or (flyPerm and "READY" or "OFF")) })
+            wt.new("label", { text = "  Mode: " .. S.flyMode:get() })
+
+            local ncPerm = S.noclipEnabled:get()
+            local ncOn = ncPerm and S.noclipActive:get()
+            wt.new("label", { text = "Noclip [" .. S.noclipKey:get() .. "]: " .. (ncOn and "ON" or (ncPerm and "READY" or "OFF")) })
+            wt.new("label", { text = "  Mode: " .. S.noclipMode:get() })
+
+            wt.new("separator")
+            wt.new("label", { text = "--- Settings ---" })
+            wt.new("label", { text = "Cursor: " .. S.cursorStyle:get() .. " | Size: " .. tostring(S.cursorSize:get()) .. " | Enabled: " .. (S.cursorEnabled:get() and "ON" or "OFF") })
+            wt.new("label", { text = "Toggle Key: " .. S.toggleKey:get() })
+            wt.new("label", { text = "Config: " .. S.configName:get() .. " (" .. tostring(#S.configList:get()) .. " saved)" })
+            wt.new("label", { text = "GUI Visible: " .. (S.guiVisible:get() and "ON" or "OFF") })
+        end
+    else
+        if watermarkWindow then
+            pcall(function() watermarkWindow:close() end)
+            watermarkWindow = nil
+        end
+    end
+end
+
+cheat.utility.new_renderstepped(updateWatermark)
+
+-- ============================================================
+-- Синхронизация видимости окна с S.guiVisible
+-- ============================================================
+cheat.utility.new_renderstepped(function()
+    if window and window.isopen ~= nil then
+        if S.guiVisible:get() and not window.isopen then
+            window.open()
+        elseif not S.guiVisible:get() and window.isopen then
+            window:close()
+        end
+    end
+end)
