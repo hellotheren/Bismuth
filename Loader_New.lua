@@ -7,6 +7,7 @@ if getgenv().BismuthLoaded or getgenv().BismuthGuiUnloaded then
 end
 getgenv().BismuthLoaded = true
 getgenv().BismuthGuiUnloaded = false
+local UserInputService = game:GetService("UserInputService")
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local ImGui = loadstring(game:HttpGet("https://raw.githubusercontent.com/hellotheren/Bismuth/refs/heads/main/imgui.luau"))()
 ImGui.Init({
@@ -18,7 +19,6 @@ ImGui.Init({
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
-local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
