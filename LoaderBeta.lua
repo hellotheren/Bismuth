@@ -2550,8 +2550,9 @@ S.configList:set(getConfigs())
 
 -- GUI
 local launch = function()
+    local mainWindow = nil
     if S.guiVisible:get() then
-        Iris.Window({HubName.." "..Version}, { isOpened = S.guiVisible })
+        mainWindow = Iris.Window({HubName.." "..Version}, { isOpened = S.guiVisible })
         do
             Iris.CollapsingHeader({"Changelogs"})
             do
@@ -2570,15 +2571,17 @@ local launch = function()
                 local discord = Iris.Button({"Discord"})
                 if discord.clicked() then
                     setclipboard("https://discord.gg/gpKfZqnpnp")
-                    request({
-                        Url = 'http://127.0.0.1:6463/rpc?v=1',
-                        Method = 'POST',
-                        Headers = {['Content-Type'] = 'application/json', Origin = 'https://discord.com'},
-                        Body = HttpService:JSONEncode({
-                            cmd = 'INVITE_BROWSER', nonce = HttpService:GenerateGUID(false),
-                            args = {code = "gpKfZqnpnp"}
+                    task.spawn(function()
+                        request({
+                            Url = 'http://127.0.0.1:6463/rpc?v=1',
+                            Method = 'POST',
+                            Headers = {['Content-Type'] = 'application/json', Origin = 'https://discord.com'},
+                            Body = HttpService:JSONEncode({
+                                cmd = 'INVITE_BROWSER', nonce = HttpService:GenerateGUID(false),
+                                args = {code = "gpKfZqnpnp"}
+                            })
                         })
-                    })
+                    end)
                 end
                 Iris.Text({"Current Version : "..Version})
                 Iris.Text({"Credits : kirilldk20"})
@@ -2854,7 +2857,7 @@ local launch = function()
                     Iris.Checkbox({"Overlay"}, { isChecked = S.animLoaderOverlay })
 
                     if Iris.Button({"Play Animation"}).clicked() then
-                        loadCustomAnimation()
+                        task.spawn(loadCustomAnimation)
                     end
                     if Iris.Button({"Stop Animation"}).clicked() then
                         stopCustomAnimation()
@@ -2927,19 +2930,21 @@ local launch = function()
                 Iris.InputText({"New Config Name"}, { text = S.configName })
                 if Iris.Button({"Save"}).clicked() then
                     local n = S.configName:get()
-                    if n and n ~= "" then saveConfig(n) end
+                    if n and n ~= "" then task.spawn(function() saveConfig(n) end) end
                 end
-                if Iris.Button({"Refresh"}).clicked() then S.configList:set(getConfigs()) end
-            
+                if Iris.Button({"Refresh"}).clicked() then
+                    task.spawn(function() S.configList:set(getConfigs()) end)
+                end
+
                 Iris.Separator()
                 Iris.Text({"--- Load Config ---"})
                 local list = S.configList:get()
                 local combo = Iris.ComboArray({"Available Configs"}, { index = S.selectedConfig }, list)
                 if combo.closed() then
                     local sel = S.selectedConfig:get()
-                    if sel and sel ~= "" then loadConfig(sel) end
+                    if sel and sel ~= "" then task.spawn(function() loadConfig(sel) end) end
                 end
-            
+
                 Iris.Separator()
                 Iris.Text({"--- Manage Selected ---"})
                 local sel = S.selectedConfig:get()
@@ -2952,11 +2957,15 @@ local launch = function()
                     if Iris.Button({"Rename"}).clicked() then
                         local newName = S.renameName:get()
                         if newName and newName ~= "" and newName ~= sel then
-                            if renameConfig(sel, newName) then S.renameName:set("") end
+                            task.spawn(function()
+                                if renameConfig(sel, newName) then S.renameName:set("") end
+                            end)
                         end
                     end
-                    if Iris.Button({"Duplicate"}).clicked() then duplicateConfig(sel) end
-            
+                    if Iris.Button({"Duplicate"}).clicked() then
+                        task.spawn(function() duplicateConfig(sel) end)
+                    end
+
                     Iris.Separator()
                     local now = os.clock()
                     local isPending = deleteConfirm.pending == sel and (now - deleteConfirm.at) < 3
@@ -2967,7 +2976,7 @@ local launch = function()
                     end
                     if Iris.Button({isPending and "Confirm Delete" or "Delete"}).clicked() then
                         if isPending then
-                            deleteConfig(sel)
+                            task.spawn(function() deleteConfig(sel) end)
                             deleteConfirm.pending = nil
                             deleteConfirm.at = 0
                         else
