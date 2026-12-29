@@ -2925,14 +2925,12 @@ local launch = function()
             Iris.CollapsingHeader({"Config"})
             do
                 Iris.InputText({"New Config Name"}, { text = S.configName })
-                Iris.SameLine()
                 if Iris.Button({"Save"}).clicked() then
                     local n = S.configName:get()
                     if n and n ~= "" then saveConfig(n) end
                 end
                 if Iris.Button({"Refresh"}).clicked() then S.configList:set(getConfigs()) end
-                Iris.End()
-
+            
                 Iris.Separator()
                 Iris.Text({"--- Load Config ---"})
                 local list = S.configList:get()
@@ -2941,7 +2939,7 @@ local launch = function()
                     local sel = S.selectedConfig:get()
                     if sel and sel ~= "" then loadConfig(sel) end
                 end
-
+            
                 Iris.Separator()
                 Iris.Text({"--- Manage Selected ---"})
                 local sel = S.selectedConfig:get()
@@ -2951,7 +2949,6 @@ local launch = function()
                 else
                     Iris.Text({"Selected: " .. sel})
                     Iris.InputText({"Rename To"}, { text = S.renameName })
-                    Iris.SameLine()
                     if Iris.Button({"Rename"}).clicked() then
                         local newName = S.renameName:get()
                         if newName and newName ~= "" and newName ~= sel then
@@ -2959,7 +2956,7 @@ local launch = function()
                         end
                     end
                     if Iris.Button({"Duplicate"}).clicked() then duplicateConfig(sel) end
-                    Iris.End()
+            
                     Iris.Separator()
                     local now = os.clock()
                     local isPending = deleteConfirm.pending == sel and (now - deleteConfirm.at) < 3
