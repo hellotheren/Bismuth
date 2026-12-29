@@ -471,7 +471,11 @@ ImGui.OnFrame(function()
         if ImGui.BeginTabItem("Aimbot") then
             checkbox("Enable", "aimbot")
             inputText("Key", "aimbotKey")
-            combo("Part", "aimPart", { "Head", "Torso", "UpperTorso", "HumanoidRootPart" })
+            combo("Part", "aimPart", { "Head", "UpperTorso", "LowerTorso", "Torso",
+            "LeftUpperArm", "LeftLowerArm", "LeftHand",
+            "RightUpperArm", "RightLowerArm", "RightHand",
+            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+            "RightUpperLeg", "RightLowerLeg", "RightFoot", })
             slider("FOV", "fovAim", 10, 600)
             colorEdit("FOV Color", "fovColor")
             checkbox("FOV Rainbow", "fovRainbow")
@@ -489,7 +493,11 @@ ImGui.OnFrame(function()
         if ImGui.BeginTabItem("Silent Aim") then
             checkbox("Enable", "silentAim")
             inputText("Key", "silentAimKey")
-            combo("Part", "silentAimPart", { "Head", "Torso", "UpperTorso", "HumanoidRootPart" })
+            combo("Part", "silentAimPart", { "Head", "UpperTorso", "LowerTorso", "Torso",
+            "LeftUpperArm", "LeftLowerArm", "LeftHand",
+            "RightUpperArm", "RightLowerArm", "RightHand",
+            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+            "RightUpperLeg", "RightLowerLeg", "RightFoot", })
             slider("FOV", "silentAimFov", 10, 600)
             slider("Max Distance", "silentAimMaxDistance", 50, 2000)
             checkbox("Team Check", "silentAimTeamCheck")
@@ -508,7 +516,11 @@ ImGui.OnFrame(function()
         if ImGui.BeginTabItem("Trigger Bot") then
             checkbox("Enable", "triggerBot")
             inputText("Key", "triggerBotKey")
-            combo("Part", "triggerBotPart", { "Head", "Torso", "UpperTorso", "HumanoidRootPart" })
+            combo("Part", "triggerBotPart", { "Head", "UpperTorso", "LowerTorso", "Torso",
+            "LeftUpperArm", "LeftLowerArm", "LeftHand",
+            "RightUpperArm", "RightLowerArm", "RightHand",
+            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+            "RightUpperLeg", "RightLowerLeg", "RightFoot", })
             slider("FOV", "triggerBotFov", 1, 100)
             checkbox("Team Check", "triggerBotTeamCheck")
             checkbox("Wall Check", "triggerBotWallCheck")
@@ -2893,3 +2905,4 @@ local function unloadGui()
     end
 end
 getgenv().BismuthUnload = unloadGui
+
