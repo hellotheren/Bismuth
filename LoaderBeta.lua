@@ -32,7 +32,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
 
-local Version = "2.0.2 Beta Private"
+local Version = "2.0.3 Beta Private"
 local HubName = "Bismuth"
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
@@ -183,6 +183,10 @@ local S = {
     noclipKey = Iris.State("N"),
     noclipActive = Iris.State(false),
     noclipMode = Iris.State("Toggle"),
+
+    floorDropEnabled = Iris.State(false),
+    floorDropKey = Iris.State("H"),
+    floorDropMode = Iris.State("Hold"),
 
     disableJumpLimiter = Iris.State(false),
     disableFootsteps = Iris.State(false),
@@ -1935,6 +1939,7 @@ local function getInputKey(input, keyString)
 end
 
 local zoomHeld, zoomToggled, defaultFov = false, false, 80
+local floorDropHeld, floorDropToggled = false, false
 
 trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
@@ -1956,6 +1961,38 @@ cheat.utility.new_renderstepped(function()
         if Camera.FieldOfView ~= S.zoomAmount:get() then Camera.FieldOfView = S.zoomAmount:get() end
     else
         if not S.fovEnabled:get() and Camera.FieldOfView ~= defaultFov then Camera.FieldOfView = defaultFov end
+    end
+end)
+
+cheat.utility.new_renderstepped(function()
+    if not S.floorDropEnabled:get() then
+        if floorDropToggled then floorDropToggled = false end
+        floorDropHeld = false
+        return
+    end
+    local active
+    if isMobile then active = true
+    elseif S.floorDropMode:get() == "Toggle" then active = floorDropToggled
+    else active = floorDropHeld end
+    if not active then return end
+
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { char }
+    params.IgnoreWater = true
+
+    local result = Workspace:Raycast(root.Position, Vector3.new(0, -50, 0), params)
+    if not result then return end
+
+    local targetY = result.Position.Y + root.Size.Y / 2
+    if root.Position.Y - targetY > 0.01 then
+        root.CFrame = CFrame.new(root.Position.X, targetY, root.Position.Z) * root.CFrame.Rotation
+        local vel = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(vel.X, 0, vel.Z)
     end
 end)
 
@@ -2061,6 +2098,10 @@ if not isMobile then
             if S.aimbotMode:get() == "Toggle" then aimbotToggled = not aimbotToggled
             else aimbotHeld = true end
         end
+        if getInputKey(input, S.floorDropKey:get()) then
+            if S.floorDropMode:get() == "Toggle" then floorDropToggled = not floorDropToggled
+            else floorDropHeld = true end
+        end
         if S.freecamEnabled:get() and getInputKey(input, S.freecamKey:get()) then
             if S.freecamMode:get() == "Toggle" then
                 S.freecamActive:set(not S.freecamActive:get())
@@ -2085,6 +2126,7 @@ if not isMobile then
 
     trackConnection(UserInputService.InputEnded:Connect(function(input)
         if S.freecamMode:get() == "Hold" and getInputKey(input, S.freecamKey:get()) then S.freecamActive:set(false) end
+        if getInputKey(input, S.floorDropKey:get()) then floorDropHeld = false end
         if getInputKey(input, S.aimbotKey:get()) then aimbotHeld = false end
         if getInputKey(input, S.silentAimKey:get()) then silentHeld = false end
         if S.flyMode:get() == "Hold" and getInputKey(input, S.flyKey:get()) then S.flyActive:set(false) end
@@ -2511,6 +2553,18 @@ local launch = function()
     if S.guiVisible:get() then
         Iris.Window({HubName.." "..Version}, { isOpened = S.guiVisible })
         do
+            Iris.CollapsingHeader({"Changelogs"})
+            do
+                Iris.Text({Version})
+                Iris.Text({"- Added Skybox Changer (Misc)"})
+                Iris.Text({"- Added Skybox Changer (Misc)"})
+                Iris.Text({"- Added Custom Animation Loader (Misc)"})
+                Iris.Text({"- Added Drop To Floor (Misc)"})
+                Iris.Text({"- Added Disable Animate (Misc)"})
+                Iris.Text({"- Added Animation Loader (Misc)"})
+            end
+            Iris.End()
+
             Iris.CollapsingHeader({"Main"})
             do
                 local discord = Iris.Button({"Discord"})
@@ -2784,6 +2838,12 @@ local launch = function()
                 Iris.SliderNum({"Zoom Amount", 1, 10, 120}, { number = S.zoomAmount })
                 Iris.Checkbox({"Jump Limiter"}, { isChecked = S.disableJumpLimiter })
                 Iris.Checkbox({"Footsteps"}, { isChecked = S.disableFootsteps })
+
+                Iris.Checkbox({"Drop To Floor"}, { isChecked = S.floorDropEnabled })
+                if not isMobile then
+                    Iris.InputText({"Drop Key"}, { text = S.floorDropKey })
+                    Iris.ComboArray({"Drop Mode"}, { index = S.floorDropMode }, { "Hold", "Toggle" })
+                end
 
                 Iris.Checkbox({"Disable Animate"}, { isChecked = S.disableAnimate })
 
