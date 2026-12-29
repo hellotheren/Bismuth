@@ -2557,11 +2557,11 @@ local launch = function()
             do
                 Iris.Text({Version})
                 Iris.Text({"- Added Skybox Changer (Misc)"})
-                Iris.Text({"- Added Skybox Changer (Misc)"})
                 Iris.Text({"- Added Custom Animation Loader (Misc)"})
                 Iris.Text({"- Added Drop To Floor (Misc)"})
                 Iris.Text({"- Added Disable Animate (Misc)"})
                 Iris.Text({"- Added Animation Loader (Misc)"})
+                Iris.Text({"- Fixed GUI Bugs (GUI)"})
             end
             Iris.End()
 
@@ -2922,7 +2922,7 @@ local launch = function()
             end
             Iris.End()
 
-            Iris.CollapsingHeader({"Config"}, { isUncollapsed = true })
+            Iris.CollapsingHeader({"Config"})
             do
                 Iris.InputText({"New Config Name"}, { text = S.configName })
                 Iris.SameLine()
