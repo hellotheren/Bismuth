@@ -12,7 +12,7 @@ local ImGui = loadstring(game:HttpGet("https://raw.githubusercontent.com/helloth
 ImGui.Init({
     RenderMode = "Drawing",
     Font = "Monospace",
-    FontSize = if not isMobile then 16 else 10 end,
+    FontSize = 10,
 })
 
 local Players = game:GetService("Players")
