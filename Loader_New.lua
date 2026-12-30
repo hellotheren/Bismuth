@@ -1,79 +1,27 @@
--- Bismuth 2.1 Beta Private — Full adapted for 4DBug/imgui-luau (optimized)
--- Оптимизировано: кэширование, уменьшение аллокаций в кадре, безопасные обёртки ImGui,
--- корректное завершение кадра и очистка при выгрузке.
-
 if getgenv().BismuthLoaded or getgenv().BismuthGuiUnloaded then
-    if type(getgenv().BismuthUnload) == "function" then pcall(getgenv().BismuthUnload) end
+    if type(getgenv().BismuthUnload) == "function" then
+        pcall(getgenv().BismuthUnload)
+    end
     getgenv().BismuthLoaded = false
     getgenv().BismuthGuiUnloaded = false
     getgenv().BismuthUnload = nil
+    pcall(function()
+        local rs = game:GetService("RunService")
+        rs:UnbindFromRenderStep("BismuthAimbot")
+        rs:UnbindFromRenderStep("Freecam")
+        local cas = game:GetService("ContextActionService")
+        pcall(function() cas:UnbindAction("FreecamKeyboard") end)
+        pcall(function() cas:UnbindAction("FreecamMousePan") end)
+        for _, obj in ipairs(game:GetService("CoreGui"):GetChildren()) do
+            if obj:IsA("ScreenGui") and type(obj.Name) == "string" and obj.Name:lower():find("rayfield") then
+                obj:Destroy()
+            end
+        end
+    end)
 end
 getgenv().BismuthLoaded = true
 getgenv().BismuthGuiUnloaded = false
 
--- ========== 1. LOAD 4DBug/imgui-luau ==========
-local G
-do
-    local urls = {
-        "https://raw.githubusercontent.com/4DBug/imgui-luau/master/build/ImGui.luau",
-        "https://raw.githubusercontent.com/4DBug/imgui-luau/main/build/ImGui.luau",
-    }
-    for _, url in ipairs(urls) do
-        local ok, res = pcall(function()
-            return loadstring(game:HttpGet(url))()
-        end)
-        if ok and res then G = res break end
-    end
-    if not G then error("Failed to load 4DBug/imgui-luau") end
-end
-
-local ImGui   = G.ImGui or G.imgui
-local Backend = G.ImGui_ImplRoblox or G.Backend or G.ImGui_ImplRobloxBackend
-
-ImGui.CreateContext()
-Backend.Init()
-
-local Cond        = (G and (G.ImGuiCond or G.Cond)) or _G.ImGuiCond or (ImGui and (ImGui.Cond or ImGui.ImGuiCond)) or {}
-local WindowFlags = (G and (G.ImGuiWindowFlags or G.WindowFlags)) or _G.ImGuiWindowFlags or (ImGui and (ImGui.WindowFlags or ImGui.ImGuiWindowFlags)) or {}
-
-local FLAG_MAP = {
-    NoTitleBar = 1, NoResize = 2, NoMove = 4, NoScrollbar = 8, NoScrollWithMouse = 16,
-    NoCollapse = 32, AlwaysAutoResize = 64, NoBackground = 128, NoSavedSettings = 256,
-    NoMouseInputs = 512, MenuBar = 1024, HorizontalScrollbar = 2048,
-    NoFocusOnAppearing = 4096, NoBringToFrontOnFocus = 8192,
-    AlwaysVerticalScrollbar = 16384, AlwaysHorizontalScrollbar = 32768,
-    NoNavInputs = 65536, NoNavFocus = 131072, UnsavedDocument = 262144, NoDocking = 524288,
-}
-local function flagNum(name, v)
-    if type(v) == "number" then return v end
-    if v == true then return FLAG_MAP[name] or 0 end
-    return 0
-end
-local function condNum(v)
-    if type(v) == "number" then return v end
-    if v == true then return 2 end
-    return 0
-end
-
-local function Vec2(x, y)
-    local ctor = (G and G.ImVec2) or _G.ImVec2
-    if ctor then
-        if type(ctor) == "table" and ctor.new then return ctor.new(x, y) end
-        return ctor(x, y)
-    end
-    return Vector2.new(x, y)
-end
-
-local function Vec4(r, g, b, a)
-    local ctor = (G and G.ImVec4) or _G.ImVec4
-    if ctor then
-        if type(ctor) == "table" and ctor.new then return ctor.new(r, g, b, a) end
-        return ctor(r, g, b, a)
-    end
-    return Vector4.new(r, g, b, a)
-end
-
--- ========== 2. SERVICES & STATE ==========
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
@@ -83,9 +31,9 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
-local ContextActionService = game:GetService("ContextActionService")
 
-local Version = "2.1 Beta Private"
+local Version = "2.0.3 Beta Private"
+local HubName = "Bismuth"
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local cheat = {
@@ -146,13 +94,22 @@ do
     end
 end
 
-local imguiConn = nil
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+
+local function State(initial)
+    local t = { value = initial }
+    function t:get() return self.value end
+    function t:set(v) self.value = v end
+    return t
+end
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
-if not getgenv().BismuthDefaultFov then
-    getgenv().BismuthDefaultFov = Camera and Camera.FieldOfView or 70
+for _, obj in pairs(LocalPlayer.PlayerGui:GetChildren()) do
+    if obj:IsA("ScreenGui") and obj:FindFirstChildOfClass("LocalScript") and #obj:GetChildren() == 1 and obj.Name ~= "ShopHolder" and #obj.Name == 10 then
+        obj:FindFirstChildOfClass("LocalScript").Enabled = false
+    end
 end
 
 if not getgenv().Light_Original then
@@ -165,860 +122,179 @@ if not getgenv().Light_Original then
 end
 
 local S = {
-    aimbot = false, aimbotKey = "E", aimPart = "Head", fovAim = 120,
-    fovColor = Color3.fromRGB(255, 255, 255), fovRainbow = false,
-    teamCheck = false, wallCheck = false, aimbotSmoothness = 0,
-    aimbotPrediction = "auto", aimbotPredictionTime = 0.1,
-    aimbotMode = "Hold", aimbotMaxDistance = 1000,
+    aimbot = State(false),
+    aimbotKey = State("E"),
+    aimPart = State("Head"),
+    fovAim = State(120),
+    fovColor = State(Color3.fromRGB(255, 255, 255)),
+    fovRainbow = State(false),
+    teamCheck = State(false),
+    wallCheck = State(false),
+    aimbotSmoothness = State(0),
+    aimbotPrediction = State("auto"),
+    aimbotPredictionTime = State(0.1),
+    aimbotMode = State("Hold"),
+    aimbotMaxDistance = State(1000),
 
-    silentAim = false, silentAimKey = "Q", silentAimPart = "Head",
-    silentAimFov = 200, silentAimMaxDistance = 1200,
-    silentAimTeamCheck = true, silentAimWallCheck = false,
-    silentAimMode = "Hold", silentAimAutoFire = true, silentAimFireRate = 8,
-    silentAimPrediction = "auto", silentAimPredictionTime = 0.25,
-    silentAimSeed = "auto", silentAimSound = true,
-    silentAimSoundId = "138656262630730", silentAimSoundVolume = 1,
+    silentAim = State(false),
+    silentAimKey = State("Q"),
+    silentAimPart = State("Head"),
+    silentAimFov = State(200),
+    silentAimMaxDistance = State(1200),
+    silentAimTeamCheck = State(true),
+    silentAimWallCheck = State(false),
+    silentAimMode = State("Hold"),
+    silentAimAutoFire = State(true),
+    silentAimFireRate = State(8),
+    silentAimPrediction = State("auto"),
+    silentAimPredictionTime = State(0.25),
+    silentAimSeed = State("auto"),
+    silentAimSound = State(true),
+    silentAimSoundId = State("138656262630730"),
+    silentAimSoundVolume = State(1),
 
-    triggerBot = false, triggerBotKey = "T", triggerBotPart = "Head",
-    triggerBotFov = 6, triggerBotTeamCheck = true, triggerBotWallCheck = true,
-    triggerBotDelay = 50, triggerBotSeed = "auto", triggerBotPrediction = "auto",
+    triggerBot = State(false),
+    triggerBotKey = State("T"),
+    triggerBotPart = State("Head"),
+    triggerBotFov = State(6),
+    triggerBotTeamCheck = State(true),
+    triggerBotWallCheck = State(true),
+    triggerBotDelay = State(50),
+    triggerBotSeed = State("auto"),
+    triggerBotPrediction = State("auto"),
 
-    noFog = false, fullbright = false, showRay = true,
-    rayColor = Color3.fromRGB(255, 190, 70), rayLength = 1.5,
+    noFog = State(false),
+    fullbright = State(false),
+    showRay = State(true),
+    rayColor = State(Color3.fromRGB(255, 190, 70)),
+    rayLength = State(1.5),
 
-    skyboxEnabled = false, skyboxPreset = "Standard",
+    skyboxEnabled = State(false),
+    skyboxPreset = State("Standard"),
 
-    autoFarm = false, autoFarmDistance = 20, autoFarmDelay = 0.15,
-    autoFarmShowTarget = true,
+    autoFarm = State(false),
+    autoFarmDistance = State(20),
+    autoFarmDelay = State(0.15),
+    autoFarmShowTarget = State(true),
 
-    longNeck = false, longNeckHeight = 10,
+    longNeck = State(false),
+    longNeckHeight = State(10),
 
-    flyEnabled = false, flyKey = "G", flySpeed = 60,
-    flyActive = false, flyMode = "Toggle",
+    flyEnabled = State(false),
+    flyKey = State("G"),
+    flySpeed = State(60),
+    flyActive = State(false),
+    flyMode = State("Toggle"),
 
-    noclipEnabled = false, noclipKey = "N", noclipActive = false,
-    noclipMode = "Toggle",
+    noclipEnabled = State(false),
+    noclipKey = State("N"),
+    noclipActive = State(false),
+    noclipMode = State("Toggle"),
 
-    floorDropEnabled = false, floorDropKey = "H", floorDropMode = "Hold",
+    floorDropEnabled = State(false),
+    floorDropKey = State("H"),
+    floorDropMode = State("Hold"),
 
-    disableJumpLimiter = false, disableFootsteps = false, disableAnimate = false,
+    disableJumpLimiter = State(false),
+    disableFootsteps = State(false),
+    disableAnimate = State(false),
 
-    animLoaderId = "", animLoaderSpeed = 1, animLoaderOverlay = false,
+    animLoaderId = State(""),
+    animLoaderSpeed = State(1),
+    animLoaderOverlay = State(false),
 
-    cursorEnabled = not isMobile, cursorStyle = "Crosshair",
-    cursorColor = Color3.fromRGB(255, 255, 255), cursorSize = 5,
+    cursorEnabled = State(not isMobile),
+    cursorStyle = State("Crosshair"),
+    cursorColor = State(Color3.fromRGB(255, 255, 255)),
+    cursorSize = State(5),
 
-    freecamEnabled = false, freecamKey = "F", freecamMode = "Toggle", freecamActive = false,
+    freecamEnabled = State(false),
+    freecamKey = State("F"),
+    freecamMode = State("Toggle"),
+    freecamActive = State(false),
 
-    espResources = false, espResBox = true, espResName = true, espResDistance = true,
-    espResHighlight = true,
-    espResHighlightFillTransparency = 0.8, espResHighlightOutlineTransparency = 0,
-    espResColorTrees = Color3.fromRGB(0, 255, 0),
-    espResColorStone = Color3.fromRGB(180, 180, 180),
-    espResColorMetal = Color3.fromRGB(255, 165, 0),
-    espResColorSulfur = Color3.fromRGB(255, 255, 0),
-    espResColorHQ = Color3.fromRGB(0, 200, 255),
-    espResColorHQMore = Color3.fromRGB(255, 0, 200),
-    espResColorOther = Color3.fromRGB(150, 150, 255),
-    espResMaxDistance = 300,
+    espResources = State(false),
+    espResBox = State(true),
+    espResName = State(true),
+    espResDistance = State(true),
+    espResHighlight = State(true),
+    espResHighlightFillTransparency = State(0.8),
+    espResHighlightOutlineTransparency = State(0),
+    espResColorTrees = State(Color3.fromRGB(0, 255, 0)),
+    espResColorStone = State(Color3.fromRGB(180, 180, 180)),
+    espResColorMetal = State(Color3.fromRGB(255, 165, 0)),
+    espResColorSulfur = State(Color3.fromRGB(255, 255, 0)),
+    espResColorHQ = State(Color3.fromRGB(0, 200, 255)),
+    espResColorHQMore = State(Color3.fromRGB(255, 0, 200)),
+    espResColorOther = State(Color3.fromRGB(150, 150, 255)),
+    espResMaxDistance = State(300),
 
-    espPlayers = false, espMaxDistance = 500,
-    espSleepers = false,
-    espXray = false, espXrayKey = "X", espXrayDistance = 1000,
-    espXrayTransparency = 0.5, espXrayFillTransparency = 0.85,
-    espXrayOutlineTransparency = 0, espXrayMode = "Hold",
-    espBox = false, espBoxColor = Color3.fromRGB(255, 255, 255), espBoxUseESP = true,
-    espSkeleton = false, espSkeletonColor = Color3.fromRGB(255, 255, 255),
-    espSkeletonUseESP = true,
-    espTracers = false, espTracerColor = Color3.fromRGB(255, 255, 255),
-    espTracerUseESP = true, espTracerOrigin = "Bottom",
-    espName = false, espWeapon = false, espHealth = false, espDistance = false,
+    espPlayers = State(false),
+    espMaxDistance = State(500),
+    espXray = State(false),
+    espXrayKey = State("X"),
+    espXrayDistance = State(1000),
+    espXrayTransparency = State(0.5),
+    espXrayFillTransparency = State(0.85),
+    espXrayOutlineTransparency = State(0),
+    espXrayMode = State("Hold"),
+    espBox = State(false),
+    espBoxColor = State(Color3.fromRGB(255, 255, 255)),
+    espBoxUseESP = State(true),
 
-    fovEnabled = false, fovValue = 80,
-    zoomEnabled = false, zoomKey = "Z", zoomAmount = 30, zoomMode = "Hold",
+    espSkeleton = State(false),
+    espSkeletonColor = State(Color3.fromRGB(255, 255, 255)),
+    espSkeletonUseESP = State(true),
 
-    espColor = Color3.fromRGB(255, 0, 0),
-    sleeperColor = Color3.fromRGB(0, 0, 255),
-    teamColor = Color3.fromRGB(0, 255, 0),
-    teamPlayers = {}, teamNick = "",
+    espTracers = State(false),
+    espTracerColor = State(Color3.fromRGB(255, 255, 255)),
+    espTracerUseESP = State(true),
+    espTracerOrigin = State("Bottom"),
 
-    dropAllButton = false, dropInvButton = false,
+    espName = State(false),
+    espWeapon = State(false),
+    espHealth = State(false),
+    espDistance = State(false),
 
-    theme = "Purple", uiScale = 1, toggleKey = "RightShift",
-    guiVisible = true, watermarkVisible = false,
+    fovEnabled = State(false),
+    fovValue = State(80),
 
-    configName = "default", renameName = "",
-    configList = {}, selectedConfig = "",
+    zoomEnabled = State(false),
+    zoomKey = State("Z"),
+    zoomAmount = State(80),
+    zoomMode = State("Hold"),
+
+    espColor = State(Color3.fromRGB(255, 0, 0)),
+    sleeperColor = State(Color3.fromRGB(0, 0, 255)),
+    teamColor = State(Color3.fromRGB(0, 255, 0)),
+    teamPlayers = State({}),
+    teamNick = State(""),
+
+    dropAllButton = State(false),
+    dropInvButton = State(false),
+
+    theme = State("Purple"),
+    uiScale = State(1),
+    toggleKey = State("RightShift"),
+    guiVisible = State(true),
+    watermarkVisible = State(false),
+
+    configName = State("default"),
+    renameName = State(""),
+    configList = State({}),
+    selectedConfig = State(""),
 }
 
--- ========== 3. UI HELPERS ==========
-local open = true
-local shown = true
-local wmLastTime = os.clock()
-local wmFrames = 0
-local wmFPS = 0
-
-local function checkbox(label, key)
-    local cur = S[key] and true or false
-    local r1, r2 = ImGui.Checkbox(label, cur)
-    local changed, val
-    if type(r1) == "boolean" and type(r2) == "boolean" then
-        changed, val = r1, r2
-    elseif type(r1) == "boolean" then
-        changed = r1
-        val = r2 and true or false
-    else
-        changed = r2 and true or false
-        val = r1 and true or false
-    end
-    if changed then S[key] = val end
-end
-
-local function slider(label, key, min, max)
-    local cur = tonumber(S[key]) or min
-    local r1, r2 = ImGui.SliderFloat(label, cur, min, max)
-    local changed, val
-    if type(r1) == "boolean" then
-        changed, val = r1, r2
-    elseif type(r2) == "boolean" then
-        changed, val = r2, r1
-    else
-        changed = false
-        val = r2 or r1
-    end
-    if changed and type(val) == "number" then
-        S[key] = val
-    end
-end
-
-local function colorEdit(label, key)
-    local c = S[key]
-    if typeof(c) ~= "Color3" then c = Color3.new(1, 1, 1) end
-    local vec = Vec4(c.R, c.G, c.B, 1)
-    local r1, r2 = ImGui.ColorEdit4(label, vec)
-    local changed, newVec
-    if type(r1) == "boolean" then
-        changed, newVec = r1, r2
-    elseif type(r2) == "boolean" then
-        changed, newVec = r2, r1
-    else
-        changed = false
-        newVec = r2 or r1
-    end
-    if changed and newVec and type(newVec) ~= "boolean" then
-        local r = newVec.x or newVec.X or newVec[1] or c.R
-        local g = newVec.y or newVec.Y or newVec[2] or c.G
-        local b = newVec.z or newVec.Z or newVec[3] or c.B
-        S[key] = Color3.new(r, g, b)
-    end
-end
-
-local function comboRaw(label, current, options)
-    local cur = 0
-    for i, opt in ipairs(options) do
-        if opt == current then cur = i - 1 break end
-    end
-    local r1, r2 = ImGui.Combo(label, cur, options)
-    local changed, idx
-    if type(r1) == "boolean" then
-        changed, idx = r1, r2
-    elseif type(r2) == "boolean" then
-        changed, idx = r2, r1
-    else
-        changed = false
-        idx = cur
-    end
-    if changed and type(idx) == "number" then
-        local val = options[idx + 1]
-        if val ~= nil then return true, val end
-    end
-    return false, current
-end
-
-local function combo(label, key, options)
-    local changed, val = comboRaw(label, S[key], options)
-    if changed then S[key] = val end
-end
-
-local textBuffers = {}
-local function inputText(label, key)
-    local buf = textBuffers[key]
-    if not buf and ImGui.NewTextBuffer then
-        buf = ImGui.NewTextBuffer(tostring(S[key] or ""), 256)
-        textBuffers[key] = buf
-    end
-    if buf then
-        local r1, r2 = ImGui.InputText(label, buf, 256)
-        local changed = (type(r1) == "boolean" and r1)
-                     or (type(r2) == "boolean" and r2)
-                     or false
-        if changed then
-            local val = nil
-            if buf.GetText then val = buf:GetText()
-            elseif buf.Text then val = buf.Text
-            elseif buf.GetString then val = buf:GetString()
-            elseif type(r1) == "string" then val = r1
-            elseif type(r2) == "string" then val = r2
-            end
-            if val ~= nil then S[key] = val end
-        end
-    else
-        local ok, r1, r2 = pcall(ImGui.InputText, label, tostring(S[key] or ""), 256)
-        if ok then
-            local changed = (type(r1) == "boolean" and r1)
-                         or (type(r2) == "boolean" and r2)
-                         or false
-            if changed then
-                if type(r1) == "string" then S[key] = r1
-                elseif type(r2) == "string" then S[key] = r2 end
-            end
-        end
-    end
-end
-
-local function button(label, callback)
-    local ok, clicked = pcall(ImGui.Button, label)
-    if ok and clicked then
-        callback()
-    end
-end
-
-local function text(str)
-    str = tostring(str or "")
-    if ImGui.Text then
-        ImGui.Text(str)
-    elseif ImGui.TextUnformatted then
-        ImGui.TextUnformatted(str)
-    elseif ImGui.LabelText then
-        ImGui.LabelText(str, "")
-    end
-end
-
-local function sep()
-    if ImGui.Separator then
-        pcall(ImGui.Separator)
-    end
-end
-
--- ========== THEME ==========
-local THEME_ACCENTS = {
-    Purple = Color3.fromRGB(150, 50, 255),
-    Blue   = Color3.fromRGB(50, 150, 255),
-    Red    = Color3.fromRGB(220, 50, 50),
-    Black  = Color3.fromRGB(160, 160, 160),
-    White  = Color3.fromRGB(60, 60, 60),
+local Themes = {
+    Black = { WindowBgColor = Color3.fromRGB(0, 0, 0), WindowBgTransparency = 0, TitleBgColor = Color3.fromRGB(10, 10, 10), TitleBgActiveColor = Color3.fromRGB(40, 40, 40), ButtonColor = Color3.fromRGB(30, 30, 30), ButtonTransparency = 0, ButtonHoveredColor = Color3.fromRGB(60, 60, 60), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(90, 90, 90), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(15, 15, 15), FrameBgTransparency = 0, FrameBgHoveredColor = Color3.fromRGB(35, 35, 35), FrameBgActiveColor = Color3.fromRGB(50, 50, 50), CheckMarkColor = Color3.fromRGB(255, 255, 255), SliderGrabColor = Color3.fromRGB(200, 200, 200), SliderGrabActiveColor = Color3.fromRGB(255, 255, 255), HeaderColor = Color3.fromRGB(25, 25, 25), HeaderHoveredColor = Color3.fromRGB(50, 50, 50), HeaderActiveColor = Color3.fromRGB(80, 80, 80), TabColor = Color3.fromRGB(20, 20, 20), TabActiveColor = Color3.fromRGB(60, 60, 60), SeparatorColor = Color3.fromRGB(50, 50, 50), SeparatorTransparency = 0, BorderColor = Color3.fromRGB(80, 80, 80), BorderActiveColor = Color3.fromRGB(255, 255, 255), TextColor = Color3.fromRGB(255, 255, 255), TextTransparency = 0 },
+    White = { WindowBgColor = Color3.fromRGB(245, 245, 245), WindowBgTransparency = 0, TitleBgColor = Color3.fromRGB(235, 235, 235), TitleBgActiveColor = Color3.fromRGB(210, 210, 210), ButtonColor = Color3.fromRGB(220, 220, 220), ButtonTransparency = 0, ButtonHoveredColor = Color3.fromRGB(200, 200, 200), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(180, 180, 180), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(255, 255, 255), FrameBgTransparency = 0, FrameBgHoveredColor = Color3.fromRGB(230, 230, 230), FrameBgActiveColor = Color3.fromRGB(200, 200, 200), CheckMarkColor = Color3.fromRGB(50, 50, 50), SliderGrabColor = Color3.fromRGB(150, 150, 150), SliderGrabActiveColor = Color3.fromRGB(100, 100, 100), HeaderColor = Color3.fromRGB(230, 230, 230), HeaderHoveredColor = Color3.fromRGB(210, 210, 210), HeaderActiveColor = Color3.fromRGB(190, 190, 190), TabColor = Color3.fromRGB(230, 230, 230), TabActiveColor = Color3.fromRGB(190, 190, 190), SeparatorColor = Color3.fromRGB(200, 200, 200), SeparatorTransparency = 0, BorderColor = Color3.fromRGB(180, 180, 180), BorderActiveColor = Color3.fromRGB(100, 100, 100), TextColor = Color3.fromRGB(20, 20, 20), TextTransparency = 0 },
+    Purple = { WindowBgColor = Color3.fromRGB(20, 10, 30), WindowBgTransparency = 0.05, TitleBgColor = Color3.fromRGB(30, 15, 45), TitleBgActiveColor = Color3.fromRGB(150, 50, 255), ButtonColor = Color3.fromRGB(150, 50, 255), ButtonTransparency = 0.6, ButtonHoveredColor = Color3.fromRGB(180, 80, 255), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(120, 30, 200), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(40, 25, 60), FrameBgTransparency = 0.5, FrameBgHoveredColor = Color3.fromRGB(70, 40, 100), FrameBgActiveColor = Color3.fromRGB(150, 50, 255), CheckMarkColor = Color3.fromRGB(200, 100, 255), SliderGrabColor = Color3.fromRGB(150, 50, 255), SliderGrabActiveColor = Color3.fromRGB(200, 100, 255), HeaderColor = Color3.fromRGB(150, 50, 255), HeaderHoveredColor = Color3.fromRGB(180, 80, 255), HeaderActiveColor = Color3.fromRGB(120, 30, 200), TabColor = Color3.fromRGB(45, 25, 70), TabActiveColor = Color3.fromRGB(150, 50, 255), SeparatorColor = Color3.fromRGB(150, 50, 255), SeparatorTransparency = 0.5, BorderColor = Color3.fromRGB(80, 40, 120), BorderActiveColor = Color3.fromRGB(200, 100, 255), TextColor = Color3.fromRGB(240, 230, 255), TextTransparency = 0 },
+    Blue = { WindowBgColor = Color3.fromRGB(10, 15, 25), WindowBgTransparency = 0.05, TitleBgColor = Color3.fromRGB(15, 25, 40), TitleBgActiveColor = Color3.fromRGB(50, 150, 255), ButtonColor = Color3.fromRGB(50, 150, 255), ButtonTransparency = 0.6, ButtonHoveredColor = Color3.fromRGB(80, 180, 255), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(30, 110, 200), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(25, 40, 60), FrameBgTransparency = 0.5, FrameBgHoveredColor = Color3.fromRGB(40, 70, 100), FrameBgActiveColor = Color3.fromRGB(50, 150, 255), CheckMarkColor = Color3.fromRGB(80, 180, 255), SliderGrabColor = Color3.fromRGB(50, 150, 255), SliderGrabActiveColor = Color3.fromRGB(80, 180, 255), HeaderColor = Color3.fromRGB(50, 150, 255), HeaderHoveredColor = Color3.fromRGB(80, 180, 255), HeaderActiveColor = Color3.fromRGB(30, 110, 200), TabColor = Color3.fromRGB(30, 50, 80), TabActiveColor = Color3.fromRGB(50, 150, 255), SeparatorColor = Color3.fromRGB(50, 150, 255), SeparatorTransparency = 0.5, BorderColor = Color3.fromRGB(40, 80, 120), BorderActiveColor = Color3.fromRGB(80, 180, 255), TextColor = Color3.fromRGB(220, 240, 255), TextTransparency = 0 },
+    Red = { WindowBgColor = Color3.fromRGB(20, 10, 10), WindowBgTransparency = 0.05, TitleBgColor = Color3.fromRGB(30, 15, 15), TitleBgActiveColor = Color3.fromRGB(220, 50, 50), ButtonColor = Color3.fromRGB(220, 50, 50), ButtonTransparency = 0.6, ButtonHoveredColor = Color3.fromRGB(255, 80, 80), ButtonHoveredTransparency = 0, ButtonActiveColor = Color3.fromRGB(180, 30, 30), ButtonActiveTransparency = 0, FrameBgColor = Color3.fromRGB(50, 20, 20), FrameBgTransparency = 0.5, FrameBgHoveredColor = Color3.fromRGB(80, 40, 40), FrameBgActiveColor = Color3.fromRGB(220, 50, 50), CheckMarkColor = Color3.fromRGB(255, 80, 80), SliderGrabColor = Color3.fromRGB(220, 50, 50), SliderGrabActiveColor = Color3.fromRGB(255, 80, 80), HeaderColor = Color3.fromRGB(220, 50, 50), HeaderHoveredColor = Color3.fromRGB(255, 80, 80), HeaderActiveColor = Color3.fromRGB(180, 30, 30), TabColor = Color3.fromRGB(50, 20, 20), TabActiveColor = Color3.fromRGB(220, 50, 50), SeparatorColor = Color3.fromRGB(220, 50, 50), SeparatorTransparency = 0.5, BorderColor = Color3.fromRGB(100, 40, 40), BorderActiveColor = Color3.fromRGB(255, 80, 80), TextColor = Color3.fromRGB(255, 230, 230), TextTransparency = 0 }
 }
 
-local function applyTheme(name)
-    name = name or "Purple"
-    local accent = THEME_ACCENTS[name] or THEME_ACCENTS.Purple
-    local light = (name == "White")
+local loadCustomAnimation, stopCustomAnimation
 
-    pcall(function()
-        if light then
-            if ImGui.StyleColorsLight then ImGui.StyleColorsLight() end
-        else
-            if ImGui.StyleColorsDark then ImGui.StyleColorsDark() end
-        end
-    end)
-
-    pcall(function()
-        local style = ImGui.GetStyle and ImGui.GetStyle()
-        if not style or not style.Colors then return end
-        local col = (G and G.ImGuiCol) or _G.ImGuiCol or ImGui.Col or ImGui.ImGuiCol or ImGui.Colors
-        if not col then return end
-
-        local function setColor(key, c, a)
-            local idx = col[key]
-            if idx == nil then return end
-            local ok = pcall(function() style.Colors[idx] = Vec4(c.R, c.G, c.B, a or 1) end)
-            if not ok then pcall(function() style.Colors[idx] = c end) end
-        end
-
-        local textCol, windowBg, frameBg, tabBg
-        if light then
-            textCol  = Color3.fromRGB(20, 20, 20)
-            windowBg = Color3.fromRGB(245, 245, 245)
-            frameBg  = Color3.fromRGB(228, 228, 228)
-            tabBg    = Color3.fromRGB(222, 222, 222)
-        elseif name == "Purple" then
-            textCol  = Color3.fromRGB(240, 230, 255)
-            windowBg = Color3.fromRGB(20, 10, 30)
-            frameBg  = Color3.fromRGB(40, 25, 60)
-            tabBg    = Color3.fromRGB(45, 25, 70)
-        elseif name == "Blue" then
-            textCol  = Color3.fromRGB(220, 240, 255)
-            windowBg = Color3.fromRGB(10, 15, 25)
-            frameBg  = Color3.fromRGB(25, 40, 60)
-            tabBg    = Color3.fromRGB(30, 50, 80)
-        elseif name == "Red" then
-            textCol  = Color3.fromRGB(255, 230, 230)
-            windowBg = Color3.fromRGB(20, 10, 10)
-            frameBg  = Color3.fromRGB(50, 20, 20)
-            tabBg    = Color3.fromRGB(50, 20, 20)
-        else
-            textCol  = Color3.fromRGB(255, 255, 255)
-            windowBg = Color3.fromRGB(0, 0, 0)
-            frameBg  = Color3.fromRGB(25, 25, 25)
-            tabBg    = Color3.fromRGB(20, 20, 20)
-        end
-
-        setColor("Text", textCol)
-        setColor("WindowBg", windowBg, 0.95)
-        setColor("ChildBg", windowBg, 0.95)
-        setColor("PopupBg", windowBg, 0.95)
-        setColor("TitleBg", windowBg, 1)
-        setColor("TitleBgActive", accent)
-        setColor("TitleBgCollapsed", windowBg, 1)
-        setColor("MenuBarBg", windowBg, 1)
-        setColor("FrameBg", frameBg, 1)
-        setColor("FrameBgHovered", frameBg, 1)
-        setColor("FrameBgActive", accent)
-        setColor("Button", accent, 0.55)
-        setColor("ButtonHovered", accent, 1)
-        setColor("ButtonActive", accent, 1)
-        setColor("Tab", tabBg, 1)
-        setColor("TabHovered", accent)
-        setColor("TabActive", accent)
-        setColor("TabUnfocused", tabBg, 1)
-        setColor("TabUnfocusedActive", accent)
-        setColor("Header", accent, 0.6)
-        setColor("HeaderHovered", accent, 1)
-        setColor("HeaderActive", accent, 1)
-        setColor("CheckMark", accent)
-        setColor("SliderGrab", accent)
-        setColor("SliderGrabActive", accent)
-        setColor("Separator", accent, 0.5)
-        setColor("Border", accent, 0.5)
-        setColor("ScrollbarBg", windowBg, 1)
-        setColor("ScrollbarGrab", accent)
-        setColor("ResizeGrip", accent)
-    end)
-end
-
-local appliedScale = 1
-local function applyUiScale(scale)
-    scale = math.clamp(tonumber(scale) or 1, 0.5, 2)
-    local delta = scale / (appliedScale or 1)
-    appliedScale = scale
-    pcall(function()
-        local io = ImGui.GetIO and ImGui.GetIO()
-        if io and io.FontGlobalScale ~= nil then io.FontGlobalScale = scale end
-    end)
-    pcall(function()
-        local style = ImGui.GetStyle and ImGui.GetStyle()
-        if style and style.ScaleAllSizes then style:ScaleAllSizes(delta) end
-    end)
-end
-
-local hasUiScaleApi = false
-do
-    local ok, res = pcall(function()
-        local io = ImGui.GetIO and ImGui.GetIO()
-        return io ~= nil and io.FontGlobalScale ~= nil
-    end)
-    if ok and res then hasUiScaleApi = true end
-    if not hasUiScaleApi then
-        local ok2, res2 = pcall(function()
-            local style = ImGui.GetStyle and ImGui.GetStyle()
-            return style ~= nil and style.ScaleAllSizes ~= nil
-        end)
-        if ok2 and res2 then hasUiScaleApi = true end
-    end
-end
-
-local lastTheme = nil
-
--- ========== 4. CONFIG FUNCTIONS ==========
-local CONFIG_FOLDER = "BismuthConfigs"
-local memConfigs = getgenv().BismuthConfigsStore or {}
-getgenv().BismuthConfigsStore = memConfigs
-
-local function ensureConfigFolder()
-    if type(isfolder) == "function" and type(makefolder) == "function" then
-        pcall(function()
-            if not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
-        end)
-    end
-end
-
-local function serializeValue(v)
-    if typeof(v) == "Color3" then
-        return { __type = "Color3", R = v.R, G = v.G, B = v.B }
-    end
-    return v
-end
-
-local function deserializeValue(v)
-    if type(v) == "table" and v.__type == "Color3" then
-        return Color3.new(v.R, v.G, v.B)
-    end
-    return v
-end
-
-local function getConfigs()
-    ensureConfigFolder()
-    local list = {}
-    local seen = {}
-    if type(listfiles) == "function" and type(isfolder) == "function" then
-        pcall(function()
-            if isfolder(CONFIG_FOLDER) then
-                for _, f in ipairs(listfiles(CONFIG_FOLDER)) do
-                    local name = f:match("([^/\\]+)%.json$")
-                    if name and not seen[name] then seen[name] = true table.insert(list, name) end
-                end
-            end
-        end)
-    end
-    for name in pairs(memConfigs) do
-        if not seen[name] then seen[name] = true table.insert(list, name) end
-    end
-    table.sort(list)
-    return list
-end
-
-local function saveConfig(name)
-    name = tostring(name or "default")
-    ensureConfigFolder()
-    local data = {}
-    for k, v in pairs(S) do
-        if k ~= "configList" and k ~= "selectedConfig" and k ~= "teamPlayers" then
-            data[k] = serializeValue(v)
-        end
-    end
-    data.teamPlayers = S.teamPlayers
-    local encoded = HttpService:JSONEncode(data)
-    memConfigs[name] = encoded
-    if type(writefile) == "function" then
-        pcall(function()
-            writefile(CONFIG_FOLDER .. "/" .. name .. ".json", encoded)
-        end)
-    end
-end
-
-local function loadConfig(name)
-    name = tostring(name or "default")
-    ensureConfigFolder()
-    local encoded = nil
-    if type(isfile) == "function" and type(readfile) == "function" then
-        pcall(function()
-            local path = CONFIG_FOLDER .. "/" .. name .. ".json"
-            if isfile(path) then encoded = readfile(path) end
-        end)
-    end
-    if not encoded then encoded = memConfigs[name] end
-    if not encoded then return end
-    local ok, data = pcall(function() return HttpService:JSONDecode(encoded) end)
-    if not ok or type(data) ~= "table" then return end
-    for k, v in pairs(data) do
-        if S[k] ~= nil and k ~= "configList" and k ~= "selectedConfig" then
-            if k == "teamPlayers" and type(v) == "table" then
-                S.teamPlayers = v
-            elseif type(v) == type(S[k]) or typeof(S[k]) == "Color3" then
-                S[k] = deserializeValue(v)
-            end
-        end
-    end
-end
-
--- ========== 5. UI RENDER LOOP ==========
-imguiConn = RunService.RenderStepped:Connect(function()
-    if not Backend or not ImGui then return end
-
-    local mainWindowBegun = false
-    local watermarkBegun  = false
-    local tabBarBegun     = false
-    local tabItemBegun    = false
-
-    local okFrame, errFrame = pcall(function()
-        Backend.NewFrame()
-        ImGui.NewFrame()
-
-        if lastTheme ~= S.theme then
-            lastTheme = S.theme
-            applyTheme(S.theme)
-        end
-
-        local now = os.clock()
-        wmFrames = wmFrames + 1
-        if now - wmLastTime >= 0.5 then
-            wmFPS = math.floor(wmFrames / (now - wmLastTime))
-            wmFrames = 0
-            wmLastTime = now
-        end
-
-        if S.watermarkVisible then
-            pcall(function()
-                if ImGui.SetNextWindowPos then
-                    ImGui.SetNextWindowPos(Vec2(10, 10), condNum(Cond.FirstUseEver))
-                end
-                if ImGui.SetNextWindowBgAlpha then
-                    ImGui.SetNextWindowBgAlpha(0.80)
-                end
-
-                local flags = bit32.bor(
-                    flagNum("NoTitleBar", WindowFlags.NoTitleBar),
-                    flagNum("NoResize", WindowFlags.NoResize),
-                    flagNum("AlwaysAutoResize", WindowFlags.AlwaysAutoResize),
-                    flagNum("NoCollapse", WindowFlags.NoCollapse),
-                    flagNum("NoSavedSettings", WindowFlags.NoSavedSettings)
-                )
-
-                local vis = ImGui.Begin("BismuthWatermark", true, flags)
-                watermarkBegun = true
-                if vis then
-                    text("Bismuth " .. Version .. "  |  " .. wmFPS .. " FPS")
-                end
-                ImGui.End()
-                watermarkBegun = false
-            end)
-        end
-
-        if not shown then return end
-
-        ImGui.SetNextWindowSize(Vec2(580, 620), condNum(Cond.FirstUseEver))
-        local visible, newOpen = ImGui.Begin("Bismuth " .. Version, open)
-        mainWindowBegun = true
-        if type(newOpen) == "boolean" then open = newOpen end
-        if not visible then
-            ImGui.End()
-            mainWindowBegun = false
-            return
-        end
-
-        ImGui.BeginTabBar("BismuthTabs")
-        tabBarBegun = true
-
-        if ImGui.BeginTabItem("Changelogs") then
-            tabItemBegun = true
-            text("Bismuth 2.1 Private")
-            text(" - Fixed UI Bugs")
-            text(" - Released")
-            text(" - And Something New Things Added")
-            text("")
-            text("Bismuth 2.0.3 Beta Private")
-            text(" - UI ported to imgui-luau (4DBug)")
-            text(" - Removed custom cursor")
-            text(" - Added Settings and Changelogs tabs")
-            text(" - Config list now displays saved presets")
-            text("")
-            text("2.0.2")
-            text(" - Silent aim / trigger bot fixes")
-            text(" - Resource ESP improvements")
-            text(" - Bow ballistics prediction")
-            text("")
-            text("2.0.1")
-            text(" - Initial beta release")
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Aimbot") then
-            tabItemBegun = true
-            checkbox("Enable", "aimbot")
-            inputText("Key", "aimbotKey")
-            combo("Part", "aimPart", { "Head", "UpperTorso", "LowerTorso", "Torso",
-            "LeftUpperArm", "LeftLowerArm", "LeftHand",
-            "RightUpperArm", "RightLowerArm", "RightHand",
-            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-            "RightUpperLeg", "RightLowerLeg", "RightFoot" })
-            slider("FOV", "fovAim", 10, 600)
-            colorEdit("FOV Color", "fovColor")
-            checkbox("FOV Rainbow", "fovRainbow")
-            checkbox("Team Check", "teamCheck")
-            checkbox("Wall Check", "wallCheck")
-            slider("Smoothness", "aimbotSmoothness", 0, 1)
-            combo("Prediction", "aimbotPrediction", { "auto", "manual" })
-            slider("Prediction Time", "aimbotPredictionTime", 0, 1)
-            combo("Mode", "aimbotMode", { "Hold", "Toggle" })
-            slider("Max Distance", "aimbotMaxDistance", 10, 2000)
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Silent Aim") then
-            tabItemBegun = true
-            checkbox("Enable", "silentAim")
-            inputText("Key", "silentAimKey")
-            combo("Part", "silentAimPart", { "Head", "UpperTorso", "LowerTorso", "Torso",
-            "LeftUpperArm", "LeftLowerArm", "LeftHand",
-            "RightUpperArm", "RightLowerArm", "RightHand",
-            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-            "RightUpperLeg", "RightLowerLeg", "RightFoot" })
-            slider("FOV", "silentAimFov", 10, 600)
-            slider("Max Distance", "silentAimMaxDistance", 50, 2000)
-            checkbox("Team Check", "silentAimTeamCheck")
-            checkbox("Wall Check", "silentAimWallCheck")
-            combo("Mode", "silentAimMode", { "Hold", "Toggle" })
-            checkbox("Auto Fire", "silentAimAutoFire")
-            slider("Fire Rate", "silentAimFireRate", 1, 30)
-            combo("Prediction", "silentAimPrediction", { "auto", "manual" })
-            slider("Prediction Time", "silentAimPredictionTime", 0, 1)
-            checkbox("Sound", "silentAimSound")
-            inputText("Sound ID", "silentAimSoundId")
-            slider("Sound Volume", "silentAimSoundVolume", 0, 5)
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Trigger Bot") then
-            tabItemBegun = true
-            checkbox("Enable", "triggerBot")
-            inputText("Key", "triggerBotKey")
-            combo("Part", "triggerBotPart", { "Head", "UpperTorso", "LowerTorso", "Torso",
-            "LeftUpperArm", "LeftLowerArm", "LeftHand",
-            "RightUpperArm", "RightLowerArm", "RightHand",
-            "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-            "RightUpperLeg", "RightLowerLeg", "RightFoot" })
-            slider("FOV", "triggerBotFov", 1, 100)
-            checkbox("Team Check", "triggerBotTeamCheck")
-            checkbox("Wall Check", "triggerBotWallCheck")
-            slider("Delay (ms)", "triggerBotDelay", 0, 1000)
-            combo("Prediction", "triggerBotPrediction", { "auto", "manual" })
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Visuals") then
-            tabItemBegun = true
-            checkbox("No Fog", "noFog")
-            checkbox("Fullbright", "fullbright")
-            checkbox("Show Ray", "showRay")
-            colorEdit("Ray Color", "rayColor")
-            slider("Ray Length", "rayLength", 0.2, 5)
-            checkbox("Skybox Enabled", "skyboxEnabled")
-            combo("Skybox Preset", "skyboxPreset", { "Standard", "Among Us", "Spongebob", "Deep Space", "Winter", "Clouded Sky" })
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("ESP") then
-            tabItemBegun = true
-            checkbox("Players ESP", "espPlayers")
-            checkbox("Sleepers", "espSleepers")
-            slider("Max Distance", "espMaxDistance", 50, 5000)
-            checkbox("Xray", "espXray")
-            inputText("Xray Key", "espXrayKey")
-            slider("Xray Distance", "espXrayDistance", 50, 5000)
-            slider("Xray Transparency", "espXrayTransparency", 0, 1)
-            combo("Xray Mode", "espXrayMode", { "Hold", "Toggle" })
-            checkbox("Box", "espBox")
-            checkbox("Box Use ESP Color", "espBoxUseESP")
-            colorEdit("Box Color", "espBoxColor")
-            checkbox("Skeleton", "espSkeleton")
-            checkbox("Skeleton Use ESP Color", "espSkeletonUseESP")
-            colorEdit("Skeleton Color", "espSkeletonColor")
-            checkbox("Tracers", "espTracers")
-            checkbox("Tracer Use ESP Color", "espTracerUseESP")
-            colorEdit("Tracer Color", "espTracerColor")
-            combo("Tracer Origin", "espTracerOrigin", { "Bottom", "Center" })
-            checkbox("Name", "espName")
-            checkbox("Weapon", "espWeapon")
-            checkbox("Health", "espHealth")
-            checkbox("Distance", "espDistance")
-            colorEdit("ESP Color", "espColor")
-            colorEdit("Sleeper Color", "sleeperColor")
-            colorEdit("Team Color", "teamColor")
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Team") then
-            tabItemBegun = true
-            inputText("Player Name", "teamNick")
-            button("Add to Team", function()
-                local n = S.teamNick
-                if n and n ~= "" then
-                    local exists = false
-                    for _, v in ipairs(S.teamPlayers) do
-                        if v == n then exists = true break end
-                    end
-                    if not exists then table.insert(S.teamPlayers, n) end
-                    S.teamNick = ""
-                end
-            end)
-            button("Add LocalPlayer", function()
-                local n = LocalPlayer.Name
-                local exists = false
-                for _, v in ipairs(S.teamPlayers) do
-                    if v == n then exists = true break end
-                end
-                if not exists then table.insert(S.teamPlayers, n) end
-            end)
-            button("Clear Team", function() table.clear(S.teamPlayers) end)
-            colorEdit("Team Color", "teamColor")
-            checkbox("Team Check (Aimbot)", "teamCheck")
-            checkbox("Team Check (Silent)", "silentAimTeamCheck")
-            checkbox("Team Check (Trigger)", "triggerBotTeamCheck")
-            if S.teamPlayers and #S.teamPlayers > 0 then
-                for _, name in ipairs(S.teamPlayers) do
-                    button("Remove " .. name, function()
-                        for idx, v in ipairs(S.teamPlayers) do
-                            if v == name then table.remove(S.teamPlayers, idx) break end
-                        end
-                    end)
-                end
-            end
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Resources") then
-            tabItemBegun = true
-            checkbox("Resource ESP", "espResources")
-            checkbox("Box", "espResBox")
-            checkbox("Name", "espResName")
-            checkbox("Distance", "espResDistance")
-            checkbox("Highlight", "espResHighlight")
-            slider("Max Distance", "espResMaxDistance", 50, 1000)
-            colorEdit("Tree Color", "espResColorTrees")
-            colorEdit("Stone Color", "espResColorStone")
-            colorEdit("Metal Color", "espResColorMetal")
-            colorEdit("Sulfur Color", "espResColorSulfur")
-            colorEdit("HQ Color", "espResColorHQ")
-            colorEdit("HQ More Color", "espResColorHQMore")
-            colorEdit("Other Color", "espResColorOther")
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Auto Farm") then
-            tabItemBegun = true
-            checkbox("Enable", "autoFarm")
-            slider("Distance", "autoFarmDistance", 5, 100)
-            slider("Delay", "autoFarmDelay", 0.05, 2)
-            checkbox("Show Target", "autoFarmShowTarget")
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Movement") then
-            tabItemBegun = true
-            checkbox("Fly", "flyEnabled")
-            inputText("Fly Key", "flyKey")
-            slider("Fly Speed", "flySpeed", 10, 300)
-            combo("Fly Mode", "flyMode", { "Toggle", "Hold" })
-            checkbox("Noclip", "noclipEnabled")
-            inputText("Noclip Key", "noclipKey")
-            combo("Noclip Mode", "noclipMode", { "Toggle", "Hold" })
-            checkbox("Floor Drop", "floorDropEnabled")
-            inputText("Floor Drop Key", "floorDropKey")
-            combo("Floor Drop Mode", "floorDropMode", { "Hold", "Toggle" })
-            checkbox("Disable Jump Limiter", "disableJumpLimiter")
-            checkbox("Disable Footsteps", "disableFootsteps")
-            checkbox("Disable Animate", "disableAnimate")
-            checkbox("Long Neck", "longNeck")
-            slider("Long Neck Height", "longNeckHeight", 0, 50)
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Misc") then
-            tabItemBegun = true
-            checkbox("Freecam", "freecamEnabled")
-            inputText("Freecam Key", "freecamKey")
-            combo("Freecam Mode", "freecamMode", { "Toggle", "Hold" })
-            checkbox("Zoom", "zoomEnabled")
-            inputText("Zoom Key", "zoomKey")
-            slider("Zoom Amount", "zoomAmount", 10, 100)
-            combo("Zoom Mode", "zoomMode", { "Hold", "Toggle" })
-            checkbox("FOV Enabled", "fovEnabled")
-            slider("FOV Value", "fovValue", 40, 120)
-            checkbox("Drop All Button", "dropAllButton")
-            checkbox("Drop Inv Button", "dropInvButton")
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Anim Loader") then
-            tabItemBegun = true
-            inputText("Animation ID", "animLoaderId")
-            button("Load Animation", function() loadCustomAnimation() end)
-            button("Stop Animation", function() stopCustomAnimation() end)
-            slider("Speed", "animLoaderSpeed", 0.1, 5)
-            checkbox("Overlay", "animLoaderOverlay")
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Configs") then
-            tabItemBegun = true
-            inputText("Config Name", "configName")
-            button("Load Config", function()
-                local name = (S.configName ~= "" and S.configName) or "default"
-                if loadConfig then loadConfig(name) end
-            end)
-            button("Save Config", function()
-                local name = (S.configName ~= "" and S.configName) or "default"
-                if saveConfig then saveConfig(name) end
-                if getConfigs then S.configList = getConfigs() end
-            end)
-            button("Refresh List", function()
-                if getConfigs then S.configList = getConfigs() end
-            end)
-            if S.configList and #S.configList > 0 then
-                local changed, val = comboRaw("Saved Configs", S.configName, S.configList)
-                if changed then S.configName = val end
-            end
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        if ImGui.BeginTabItem("Settings") then
-            tabItemBegun = true
-            inputText("Toggle Key", "toggleKey")
-            checkbox("Watermark", "watermarkVisible")
-            if hasUiScaleApi then slider("UI Scale", "uiScale", 0.5, 2) end
-            combo("Theme", "theme", { "Purple", "Blue", "Red", "Black", "White" })
-            button("Unload GUI", function()
-                if getgenv().BismuthUnload then getgenv().BismuthUnload() end
-            end)
-            ImGui.EndTabItem()
-            tabItemBegun = false
-        end
-
-        ImGui.EndTabBar()
-        tabBarBegun = false
-
-        ImGui.End()
-        mainWindowBegun = false
-    end)
-
-    if tabItemBegun then
-        pcall(function() ImGui.EndTabItem() end)
-        tabItemBegun = false
-    end
-    if tabBarBegun then
-        pcall(function() ImGui.EndTabBar() end)
-        tabBarBegun = false
-    end
-    if mainWindowBegun then
-        pcall(function() ImGui.End() end)
-        mainWindowBegun = false
-    end
-    if watermarkBegun then
-        pcall(function() ImGui.End() end)
-        watermarkBegun = false
-    end
-
-    if not okFrame then
-        warn("[Bismuth UI] Ошибка в кадре: " .. tostring(errFrame))
-        pcall(function()
-            if ImGui.Render then
-                ImGui.Render()
-            elseif ImGui.EndFrame then
-                ImGui.EndFrame()
-            end
-        end)
-    else
-        ImGui.Render()
-        if Backend and Backend.RenderDrawData then
-            Backend.RenderDrawData(ImGui.GetDrawData())
-        end
-    end
-end)
-
--- ========== 6. LOGIC ==========
 local raycastParams = RaycastParams.new()
 raycastParams.FilterType = Enum.RaycastFilterType.Exclude
 raycastParams.IgnoreWater = true
@@ -1063,10 +339,10 @@ end
 local function enableXrayModifier()
     if xrayState.active then return end
     xrayState.active = true
-    local amount = S.espXrayTransparency
+    local amount = S.espXrayTransparency:get()
     for _, v in ipairs(Workspace:GetDescendants()) do applyXrayToPart(v, amount) end
     xrayState.conn = Workspace.DescendantAdded:Connect(function(v)
-        if xrayState.active then applyXrayToPart(v, S.espXrayTransparency) end
+        if xrayState.active then applyXrayToPart(v, S.espXrayTransparency:get()) end
     end)
 end
 
@@ -1086,8 +362,8 @@ local shotSound = nil
 local shotSoundCachedId = nil
 
 local function playSilentAimSound()
-    if not S.silentAimSound then return end
-    local raw = tostring(S.silentAimSoundId or "")
+    if not S.silentAimSound:get() then return end
+    local raw = tostring(S.silentAimSoundId:get() or "")
     raw = raw:gsub("rbxassetid://", ""):gsub("%s+", "")
     if not tonumber(raw) then return end
     local fullId = "rbxassetid://" .. raw
@@ -1099,7 +375,7 @@ local function playSilentAimSound()
         shotSound.SoundId = fullId
         shotSoundCachedId = fullId
     end
-    shotSound.Volume = S.silentAimSoundVolume
+    shotSound.Volume = S.silentAimSoundVolume:get()
     shotSound.TimePosition = 0
     shotSound:Play()
 end
@@ -1174,8 +450,7 @@ local function getSeed(inputValue, isTrigger)
 end
 
 local function getShotOrigin()
-    local cam = Workspace.CurrentCamera
-    return cam and cam.CFrame.Position or Vector3.zero
+    return Workspace.CurrentCamera.CFrame.Position
 end
 
 local BULLET_SPEED = 100000
@@ -1208,8 +483,9 @@ local function getPredicted(part, origin, mode, manualValue)
     return part.Position + v * t
 end
 
+-- BOW BALLISTICS
 local BOW_SPEED = 100
-local BOW_GRAVITY = -5
+local BOW_GRAVITY = -5--196.2
 
 local function getBowPredictTime(part, origin, mode, manualValue)
     if mode == "manual" then return tonumber(manualValue) or 0.35 end
@@ -1232,7 +508,7 @@ bowRayFolder.Name = "BismuthBowRays"
 bowRayFolder.Parent = Workspace
 
 local function drawBowArrowVisual(origin, direction, length)
-    if not S.showRay then return end
+    if not S.showRay:get() then return end
     local endPos = origin + direction.Unit * math.min(length, 400)
     local part = Instance.new("Part")
     part.Name = "BismuthArrow"
@@ -1242,57 +518,22 @@ local function drawBowArrowVisual(origin, direction, length)
     part.CanTouch = false
     part.CastShadow = false
     part.Material = Enum.Material.Neon
-    part.Color = S.rayColor
+    part.Color = S.rayColor:get()
     part.Transparency = 0.25
     part.Size = Vector3.new(0.12, 0.12, (endPos - origin).Magnitude)
     part.CFrame = CFrame.lookAt(origin, endPos) * CFrame.new(0, 0, -part.Size.Z / 2)
     part.Parent = bowRayFolder
     local light = Instance.new("PointLight")
-    light.Color = S.rayColor
+    light.Color = S.rayColor:get()
     light.Brightness = 2
     light.Range = 10
     light.Shadows = false
     light.Parent = part
-    task.delay(S.rayLength, function()
+    task.delay(S.rayLength:get(), function()
         if part and part.Parent then
             local tw = TweenService:Create(part, TweenInfo.new(0.3), { Transparency = 1 })
             tw:Play()
             task.delay(0.3, function() if part and part.Parent then part:Destroy() end end)
-        end
-    end)
-end
-
-local rayFolder = Instance.new("Folder")
-rayFolder.Name = "BismuthRays"
-rayFolder.Parent = Workspace
-
-local function drawShotRay(origin, direction, length)
-    if not S.showRay then return end
-    local endPos = origin + direction.Unit * length
-    local part = Instance.new("Part")
-    part.Name = "BismuthRay"
-    part.Anchored = true
-    part.CanCollide = false
-    part.CanQuery = false
-    part.CanTouch = false
-    part.CastShadow = false
-    part.Material = Enum.Material.Neon
-    part.Color = S.rayColor
-    part.Transparency = 0.35
-    part.Size = Vector3.new(0.15, 0.15, (endPos - origin).Magnitude)
-    part.CFrame = CFrame.lookAt(origin, endPos) * CFrame.new(0, 0, -part.Size.Z / 2)
-    part.Parent = rayFolder
-    local light = Instance.new("PointLight")
-    light.Color = S.rayColor
-    light.Brightness = 2
-    light.Range = 12
-    light.Shadows = false
-    light.Parent = part
-    task.delay(S.rayLength, function()
-        if part and part.Parent then
-            local tw = TweenService:Create(part, TweenInfo.new(0.4), { Transparency = 1 })
-            tw:Play()
-            task.delay(0.4, function() if part and part.Parent then part:Destroy() end end)
         end
     end)
 end
@@ -1304,7 +545,6 @@ local function sendBowFire(origin, direction)
     local claim = { o = origin, t = serverTime }
     pcall(function() BowFire:FireServer(dir, 1, 0, claim) end)
     drawBowArrowVisual(origin, dir, 300)
-    playSilentAimSound()
     return true
 end
 
@@ -1327,23 +567,6 @@ local function sendDoubleBarrelFire(origin, direction, targetPart, hitPos, seedV
             { 12, targetPart, hitPos, now + 0.008 },
         }
         pcall(function() DoubleBarrelHit:FireServer(2, pellets) end)
-    end
-    return true
-end
-
-local function sendFire(origin, direction, targetPart, seedValue, isTrigger)
-    if not FireRemote then return false end
-    local dir = direction.Unit
-    local s = getSeed(seedValue, isTrigger)
-    local serverTime = Workspace:GetServerTimeNow()
-    local claim = { id = s, t = serverTime, c = true }
-    pcall(function() FireRemote:FireServer(origin, dir, s, claim) end)
-    drawShotRay(origin, dir, 300)
-    playSilentAimSound()
-    if HitRemote and targetPart then
-        local hitPos = targetPart.Position
-        task.wait()
-        pcall(function() HitRemote:FireServer(s, 1, targetPart, hitPos, Workspace:GetServerTimeNow()) end)
     end
     return true
 end
@@ -1401,7 +624,8 @@ local function refreshResourceCache()
         if folder then
             for _, child in pairs(folder:GetChildren()) do
                 if child:IsA("Model") then addModel(child)
-                elseif child:IsA("BasePart") then table.insert(resourceCache, { model = child, hit = child, kind = "other" }) end
+                elseif child:IsA("BasePart") then table.insert(resourceCache, { model = child, hit = child, kind = "other" })
+                end
             end
         end
     end
@@ -1414,10 +638,7 @@ end
 
 -- AUTO FARM
 local autoFarmTarget = nil
-local autoFarmSwingTarget = nil
-local autoFarmHitPos = nil
 local autoFarmLastSwing = 0
-local autoFarmLastScan = 0
 local farmHLModel = nil
 
 local function findNearestResource(maxDist)
@@ -1474,7 +695,7 @@ local function findNearestResource(maxDist)
 end
 
 local function showFarmTarget(model)
-    if not S.autoFarmShowTarget or not model then return end
+    if not S.autoFarmShowTarget:get() or not model then return end
     if not model:IsA("Model") then return end
     local hl = model:FindFirstChild("BismuthFarmHL")
     if not hl then
@@ -1512,8 +733,8 @@ local function createResHighlight(model, col)
     end
     hl.FillColor = col
     hl.OutlineColor = col
-    hl.FillTransparency = S.espResHighlightFillTransparency
-    hl.OutlineTransparency = S.espResHighlightOutlineTransparency
+    hl.FillTransparency = S.espResHighlightFillTransparency:get()
+    hl.OutlineTransparency = S.espResHighlightOutlineTransparency:get()
     hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     resHighlighted[model] = true
     return hl
@@ -1537,7 +758,8 @@ local function clearAllResHighlights()
     table.clear(resHighlighted)
 end
 
--- ANIMATE HANDLER
+-- ANIMATE HANDLER --
+
 local function anim2track(asset_id)
     local objs = game:GetObjects(asset_id)
     for i = 1, #objs do
@@ -1550,15 +772,15 @@ end
 
 local currentCustomAnim = nil
 
-function stopCustomAnimation()
+local function stopCustomAnimation()
     if currentCustomAnim then
         pcall(function() currentCustomAnim:Stop() end)
         currentCustomAnim = nil
     end
 end
 
-function loadCustomAnimation()
-    local raw = S.animLoaderId
+local function loadCustomAnimation()
+    local raw = S.animLoaderId:get()
     if not raw or raw == "" then return end
 
     local character = LocalPlayer.Character
@@ -1575,8 +797,8 @@ function loadCustomAnimation()
     local ok, resolved = pcall(anim2track, animid)
     if ok and resolved then animid = resolved end
 
-    local overlay = S.animLoaderOverlay
-    local speed = tonumber(S.animLoaderSpeed) or 1
+    local overlay = S.animLoaderOverlay:get()
+    local speed = tonumber(S.animLoaderSpeed:get()) or 1
 
     local animator = humanoid:FindFirstChildWhichIsA("Animator") or humanoid
 
@@ -1592,7 +814,7 @@ function loadCustomAnimation()
     animation.AnimationId = animid
 
     local anim
-    local loadOk = pcall(function()
+    local loadOk, loadErr = pcall(function()
         anim = animator:LoadAnimation(animation)
     end)
     if not loadOk or not anim then return end
@@ -1611,8 +833,8 @@ local function updateLongNeck()
     local humanoid = char:FindFirstChildOfClass("Humanoid")
     local neck = (head and head:FindFirstChild("Neck")) or (humanoid and humanoid:FindFirstChild("Neck"))
     if not neck or not neck:IsA("Motor6D") then return end
-    if S.longNeck then
-        neck.Transform = CFrame.new(0, S.longNeckHeight, 0)
+    if S.longNeck:get() then
+        neck.Transform = CFrame.new(0, S.longNeckHeight:get(), 0)
     else
         neck.Transform = CFrame.new(0, 0, 0)
     end
@@ -1622,21 +844,21 @@ local function updateAnimate()
     local char = LocalPlayer.Character
     if not char then return end
     local animate = char:FindFirstChild("Animate")
-    if animate and animate:IsA("LocalScript") then animate.Disabled = S.disableAnimate end
+    if animate and animate:IsA("LocalScript") then animate.Disabled = S.disableAnimate:get() end
 end
 
 local function updateJumpLimiter()
     local char = LocalPlayer.Character
     if not char then return end
     local limiter = char:FindFirstChild("JumpLimiter")
-    if limiter and limiter:IsA("LocalScript") then limiter.Disabled = S.disableJumpLimiter end
+    if limiter and limiter:IsA("LocalScript") then limiter.Disabled = S.disableJumpLimiter:get() end
 end
 
 local function updateFootsteps()
     local char = LocalPlayer.Character
     if not char then return end
     local foot = char:FindFirstChild("Footsteps")
-    if foot and foot:IsA("LocalScript") then foot.Disabled = S.disableFootsteps end
+    if foot and foot:IsA("LocalScript") then foot.Disabled = S.disableFootsteps:get() end
 end
 
 -- FLY / NOCLIP
@@ -1682,7 +904,7 @@ local function enableFlyInternal()
         if not flyState.root or not flyState.root.Parent then return end
         local cam = Workspace.CurrentCamera
         if not cam then return end
-        flyState.bv.Velocity = getFlyDir() * S.flySpeed
+        flyState.bv.Velocity = getFlyDir() * S.flySpeed:get()
         flyState.bg.CFrame = CFrame.new(flyState.root.Position, flyState.root.Position + cam.CFrame.LookVector)
     end)
 end
@@ -1726,6 +948,7 @@ local function disableNoclipInternal()
 end
 
 -- FREECAM
+local ContextActionService = game:GetService("ContextActionService")
 local fcRunning = false
 local cameraFov = 70
 local cameraPos = Vector3.new()
@@ -1763,7 +986,10 @@ local velSpring = Spring.new(5, Vector3.new())
 local panSpring = Spring.new(5, Vector2.new())
 
 local fcInput = {
-    keyboard = { W = 0, A = 0, S = 0, D = 0, E = 0, Q = 0, Up = 0, Down = 0, LeftShift = 0 },
+    keyboard = {
+        W = 0, A = 0, S = 0, D = 0,
+        E = 0, Q = 0, Up = 0, Down = 0, LeftShift = 0,
+    },
     mouse = { Delta = Vector2.new() },
     NAV_KEYBOARD_SPEED = Vector3.new(1, 1, 1),
     PAN_MOUSE_SPEED = Vector2.new(1, 1) * (math.pi / 64),
@@ -1780,7 +1006,11 @@ local function fcVel(dt)
         0.01, 4
     )
     local k = fcInput.keyboard
-    local kKeyboard = Vector3.new(k.D - k.A, k.E - k.Q, k.S - k.W) * fcInput.NAV_KEYBOARD_SPEED
+    local kKeyboard = Vector3.new(
+        k.D - k.A,
+        k.E - k.Q,
+        k.S - k.W
+    ) * fcInput.NAV_KEYBOARD_SPEED
     local shift = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
     return kKeyboard * (fcInput.navSpeed * (shift and fcInput.NAV_SHIFT_MUL or 1))
 end
@@ -1830,8 +1060,10 @@ local function GetFocusDistance(cameraFrame)
     local fx = cameraFrame.RightVector
     local fy = cameraFrame.UpVector
     local fz = cameraFrame.LookVector
+
     local minVect = Vector3.new()
     local minDist = 512
+
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = { LocalPlayer.Character }
@@ -1856,11 +1088,15 @@ end
 local function StepFreecam(dt)
     local vel = velSpring:Update(dt, fcVel(dt))
     local pan = panSpring:Update(dt, fcPan(dt))
+
     local zoomFactor = math.sqrt(math.tan(math.rad(70 / 2)) / math.tan(math.rad(cameraFov / 2)))
+
     cameraRot = cameraRot + pan * Vector2.new(0.75, 1) * 8 * (dt / zoomFactor)
     cameraRot = Vector2.new(math.clamp(cameraRot.x, -math.rad(90), math.rad(90)), cameraRot.y % (2 * math.pi))
-    local cameraCFrame = CFrame.new(cameraPos) * CFrame.fromOrientation(cameraRot.x, cameraRot.y, 0) * CFrame.new(vel * 64 * dt)
+
+    local cameraCFrame = CFrame.new(cameraPos) * CFrame.fromOrientation(cameraRot.x, cameraRot.y, 0) * CFrame.new(vel * Vector3.new(1, 1, 1) * 64 * dt)
     cameraPos = cameraCFrame.Position
+
     Camera.CFrame = cameraCFrame
     Camera.Focus = cameraCFrame * CFrame.new(0, 0, -GetFocusDistance(cameraCFrame))
     Camera.FieldOfView = cameraFov
@@ -1878,12 +1114,16 @@ local FCPlayerState = {
 local function fcPushState()
     FCPlayerState.cameraFieldOfView = Camera.FieldOfView
     Camera.FieldOfView = 70
+
     FCPlayerState.cameraType = Camera.CameraType
     Camera.CameraType = Enum.CameraType.Custom
+
     FCPlayerState.cameraCFrame = Camera.CFrame
     FCPlayerState.cameraFocus = Camera.Focus
+
     FCPlayerState.mouseIconEnabled = UserInputService.MouseIconEnabled
     UserInputService.MouseIconEnabled = true
+
     FCPlayerState.mouseBehavior = UserInputService.MouseBehavior
     UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 end
@@ -1897,22 +1137,24 @@ local function fcPopState()
     UserInputService.MouseBehavior = FCPlayerState.mouseBehavior
 end
 
-function StartFreecam(pos)
+local function StartFreecam(pos)
     if fcRunning then StopFreecam() end
     local cameraCFrame = Camera.CFrame
     if pos then cameraCFrame = pos end
     cameraRot = Vector2.new()
     cameraPos = cameraCFrame.Position
     cameraFov = Camera.FieldOfView
+
     velSpring:Reset(Vector3.new())
     panSpring:Reset(Vector2.new())
+
     fcPushState()
     RunService:BindToRenderStep("Freecam", Enum.RenderPriority.Camera.Value, StepFreecam)
     fcStartCapture()
     fcRunning = true
 end
 
-function StopFreecam()
+local function StopFreecam()
     if not fcRunning then return end
     fcStopCapture()
     RunService:UnbindFromRenderStep("Freecam")
@@ -1920,7 +1162,7 @@ function StopFreecam()
     fcRunning = false
 end
 
--- WORLD TO SCREEN
+-- WORLD TO SCREEN / RAY
 local function worldToScreen(pos)
     local cam = Workspace.CurrentCamera
     if not cam then return Vector2.new(0, 0), false end
@@ -1928,9 +1170,61 @@ local function worldToScreen(pos)
     return Vector2.new(sp.X, sp.Y), on
 end
 
+local rayFolder = Instance.new("Folder")
+rayFolder.Name = "BismuthRays"
+rayFolder.Parent = Workspace
+
+local function drawShotRay(origin, direction, length)
+    if not S.showRay:get() then return end
+    local endPos = origin + direction.Unit * length
+    local part = Instance.new("Part")
+    part.Name = "BismuthRay"
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanQuery = false
+    part.CanTouch = false
+    part.CastShadow = false
+    part.Material = Enum.Material.Neon
+    part.Color = S.rayColor:get()
+    part.Transparency = 0.35
+    part.Size = Vector3.new(0.15, 0.15, (endPos - origin).Magnitude)
+    part.CFrame = CFrame.lookAt(origin, endPos) * CFrame.new(0, 0, -part.Size.Z / 2)
+    part.Parent = rayFolder
+    local light = Instance.new("PointLight")
+    light.Color = S.rayColor:get()
+    light.Brightness = 2
+    light.Range = 12
+    light.Shadows = false
+    light.Parent = part
+    task.delay(S.rayLength:get(), function()
+        if part and part.Parent then
+            local tw = TweenService:Create(part, TweenInfo.new(0.4), { Transparency = 1 })
+            tw:Play()
+            task.delay(0.4, function() if part and part.Parent then part:Destroy() end end)
+        end
+    end)
+end
+
+local function sendFire(origin, direction, targetPart, seedValue, isTrigger)
+    if not FireRemote then return false end
+    local dir = direction.Unit
+    local s = getSeed(seedValue, isTrigger)
+    local serverTime = Workspace:GetServerTimeNow()
+    local claim = { id = s, t = serverTime, c = true }
+    pcall(function() FireRemote:FireServer(origin, dir, s, claim) end)
+    drawShotRay(origin, dir, 300)
+    playSilentAimSound()
+    if HitRemote and targetPart then
+        local hitPos = targetPart.Position
+        task.wait()
+        pcall(function() HitRemote:FireServer(s, 1, targetPart, hitPos, Workspace:GetServerTimeNow()) end)
+    end
+    return true
+end
+
 -- LIGHTING
 local function updateLighting()
-    if S.noFog then
+    if S.noFog:get() then
         Lighting.FogEnd = 1e9
         Lighting.FogStart = 1e9
         local atm = Lighting:FindFirstChildOfClass("Atmosphere")
@@ -1941,7 +1235,7 @@ local function updateLighting()
         local atm = game.CoreGui:FindFirstChildOfClass("Atmosphere")
         if atm then atm.Parent = Lighting end
     end
-    if S.fullbright then
+    if S.fullbright:get() then
         pcall(function() LocalPlayer.PlayerGui.DayNightClientHolder.DayNightClient.Enabled = false end)
         Lighting.Brightness = 2
         Lighting.ClockTime = 12
@@ -1958,7 +1252,7 @@ local function updateLighting()
     end
 end
 
--- SKYBOX
+-- SKYBOX CHANGER
 local SKY_FACES = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
 local SkyBoxes = {
     ["Standard"] = "Standard",
@@ -2041,8 +1335,8 @@ local function applySkyboxPreset(presetName)
 end
 
 local function updateSkybox()
-    if S.skyboxEnabled then
-        local preset = S.skyboxPreset
+    if S.skyboxEnabled:get() then
+        local preset = S.skyboxPreset:get()
         if not preset or preset == "Standard" then
             restoreOriginalSky()
         else
@@ -2055,10 +1349,16 @@ end
 
 RunService:BindToRenderStep("BismuthSkybox", Enum.RenderPriority.Last.Value, updateSkybox)
 
--- ESP CACHE & DRAWINGS
+-- ESP CACHE
 local playerHighlights = {}
 local sleeperHighlights = {}
-local inputConnections = {}
+
+local function updateESP()
+    for plr, entry in pairs(playerHighlights) do pcall(function() entry.hl:Destroy() end) end
+    table.clear(playerHighlights)
+    for model, entry in pairs(sleeperHighlights) do pcall(function() entry.hl:Destroy() end) end
+    table.clear(sleeperHighlights)
+end
 
 local function clearAllPlayerHighlights()
     for plr, entry in pairs(playerHighlights) do pcall(function() entry.hl:Destroy() end) end
@@ -2070,6 +1370,135 @@ end
 local dropAllBtn, dropAllConn = nil, nil
 local dropInvBtn, dropInvConn = nil, nil
 
+local guiUnloaded = false
+
+local inputConnections = {}
+
+local function unloadGui()
+    if getgenv().BismuthGuiUnloaded then return end
+    getgenv().BismuthGuiUnloaded = true
+    pcall(function() RunService:UnbindFromRenderStep("BismuthSkybox") end)
+    restoreOriginalSky()
+    getgenv().BismuthSkyOriginal = nil
+    if fcRunning then StopFreecam() end
+    S.freecamActive:set(false)
+    cheat.utility.unload()
+    UserInputService.MouseIconEnabled = true
+    if dropAllBtn then pcall(function() dropAllBtn:Destroy() end) dropAllBtn = nil end
+    if dropAllConn then pcall(function() dropAllConn:Disconnect() end) dropAllConn = nil end
+    if dropInvBtn then pcall(function() dropInvBtn:Destroy() end) dropInvBtn = nil end
+    if dropInvConn then pcall(function() dropInvConn:Disconnect() end) dropInvConn = nil end
+    pcall(function()
+        local pg = LocalPlayer:FindFirstChild("PlayerGui")
+        local inv = pg and pg:FindFirstChild("InventoryGui")
+        local layout = inv and inv:FindFirstChild("Layout")
+        local container = layout and layout:FindFirstChild("Inventory")
+        if container then
+            local a = container:FindFirstChild("BismuthDropAll")
+            if a then a:Destroy() end
+            local b = container:FindFirstChild("BismuthDropInv")
+            if b then b:Destroy() end
+        end
+    end)
+    if flyState.conn then disableFlyInternal() end
+    if flyState.noclipActive then disableNoclipInternal() end
+    if xrayState.active then disableXrayModifier() end
+    if rayFolder then rayFolder:Destroy() end
+    if bowRayFolder then bowRayFolder:Destroy() end
+    clearFarmHighlights()
+    clearAllResHighlights()
+    clearAllPlayerHighlights()
+    if shotSound then pcall(function() shotSound:Destroy() end) shotSound = nil end
+    S.flyActive:set(false)
+    S.noclipActive:set(false)
+    local char = LocalPlayer.Character
+    if char then
+        local head = char:FindFirstChild("Head")
+        local humanoid = char:FindFirstChildOfClass("Humanoid")
+        local neck = (head and head:FindFirstChild("Neck")) or (humanoid and humanoid:FindFirstChild("Neck"))
+        if neck and neck:IsA("Motor6D") then
+            neck.C0 = CFrame.new(0, 1, 0)
+            neck.Transform = CFrame.new(0, 0, 0)
+        end
+    end
+    if getgenv().BismuthKeyConnection then
+        pcall(function() getgenv().BismuthKeyConnection:Disconnect() end)
+        getgenv().BismuthKeyConnection = nil
+    end
+    if getgenv().Light_Original then
+        pcall(function()
+            Lighting.FogEnd = getgenv().Light_Original.FogEnd
+            Lighting.FogStart = getgenv().Light_Original.FogStart
+            Lighting.Brightness = getgenv().Light_Original.Brightness
+            Lighting.ClockTime = getgenv().Light_Original.ClockTime
+            Lighting.GlobalShadows = getgenv().Light_Original.GlobalShadows
+            Lighting.Ambient = getgenv().Light_Original.Ambient
+            Lighting.OutdoorAmbient = getgenv().Light_Original.OutdoorAmbient
+        end)
+    end
+    for _, conn in ipairs(inputConnections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(inputConnections)
+    pcall(function() RunService:UnbindFromRenderStep("Freecam") end)
+    getgenv().BismuthLoaded = false
+    getgenv().BismuthGuiUnloaded = false
+    if getgenv().BismuthUnload == unloadGui then
+        getgenv().BismuthUnload = nil
+    end
+    pcall(function() if Rayfield and Rayfield.Destroy then Rayfield:Destroy() end end)
+    pcall(function() if Window and Window.Destroy then Window:Destroy() end end)
+    pcall(function()
+        for _, p in ipairs({ game:GetService("CoreGui"), LocalPlayer:FindFirstChild("PlayerGui") }) do
+            if p then
+                for _, v in ipairs(p:GetChildren()) do
+                    if v:IsA("ScreenGui") and (v.Name:lower():find("rayfield") or v.Name:lower():find("sirius")) then
+                        v:Destroy()
+                    end
+                end
+            end
+        end
+    end)
+end
+getgenv().BismuthUnload = unloadGui
+-- CURSOR
+local cursorH = cheat.utility.new_drawing("Line", {Thickness = 2, Visible = false})
+local cursorV = cheat.utility.new_drawing("Line", {Thickness = 2, Visible = false})
+local cursorDot = cheat.utility.new_drawing("Circle", {Filled = true, Visible = false})
+
+cheat.utility.new_renderstepped(function()
+    if fcRunning then
+        if cursorH.Visible then cursorH.Visible = false end
+        if cursorV.Visible then cursorV.Visible = false end
+        if cursorDot.Visible then cursorDot.Visible = false end
+        if UserInputService.MouseIconEnabled == false then UserInputService.MouseIconEnabled = true end
+        return
+    end
+    if not S.cursorEnabled:get() then
+        if UserInputService.MouseIconEnabled == false then UserInputService.MouseIconEnabled = true end
+        if cursorH.Visible then cursorH.Visible = false end
+        if cursorV.Visible then cursorV.Visible = false end
+        if cursorDot.Visible then cursorDot.Visible = false end
+        return
+    end
+    if UserInputService.MouseIconEnabled then UserInputService.MouseIconEnabled = false end
+    local mouse = UserInputService:GetMouseLocation()
+    local size = S.cursorSize:get()
+    local color = S.cursorColor:get()
+    local style = S.cursorStyle:get()
+    cursorH.Color = color cursorV.Color = color cursorDot.Color = color
+    if style == "Crosshair" then
+        cursorH.Visible = true cursorV.Visible = true cursorDot.Visible = false
+        cursorH.From = Vector2.new(mouse.X - size, mouse.Y)
+        cursorH.To = Vector2.new(mouse.X + size, mouse.Y)
+        cursorV.From = Vector2.new(mouse.X, mouse.Y - size)
+        cursorV.To = Vector2.new(mouse.X, mouse.Y + size)
+    else
+        cursorH.Visible = false cursorV.Visible = false cursorDot.Visible = true
+        cursorDot.Position = mouse cursorDot.Radius = size / 2
+    end
+end)
+
 -- FOV CIRCLES
 local fovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
 local silentFovCircle = cheat.utility.new_drawing("Circle", {Thickness = 2, NumSides = 60, Filled = false, Transparency = 1})
@@ -2080,29 +1509,33 @@ cheat.utility.new_renderstepped(function()
     local vp = cam and cam.ViewportSize or Vector2.new(1920, 1080)
     local center = vp / 2
 
-    fovCircle.Visible = S.aimbot
-    if S.aimbot then
+    local aimOn = S.aimbot:get()
+    fovCircle.Visible = aimOn
+    if aimOn then
         fovCircle.Position = center
-        fovCircle.Radius = S.fovAim
-        if S.fovRainbow then fovCircle.Color = Color3.fromHSV(os.clock() % 1, 1, 1)
-        else fovCircle.Color = S.fovColor end
+        fovCircle.Radius = S.fovAim:get()
+        if S.fovRainbow:get() then fovCircle.Color = Color3.fromHSV(tick() % 1, 1, 1)
+        else fovCircle.Color = S.fovColor:get() end
     end
 
-    silentFovCircle.Visible = S.silentAim
-    if S.silentAim then
+    local sOn = S.silentAim:get()
+    silentFovCircle.Visible = sOn
+    if sOn then
         silentFovCircle.Position = center
-        silentFovCircle.Radius = S.silentAimFov
+        silentFovCircle.Radius = S.silentAimFov:get()
         silentFovCircle.Color = Color3.fromRGB(255, 100, 100)
     end
 
-    triggerFovCircle.Visible = S.triggerBot
-    if S.triggerBot then
+    local tOn = S.triggerBot:get()
+    triggerFovCircle.Visible = tOn
+    if tOn then
         triggerFovCircle.Position = center
-        triggerFovCircle.Radius = S.triggerBotFov
+        triggerFovCircle.Radius = S.triggerBotFov:get()
         triggerFovCircle.Color = Color3.fromRGB(100, 255, 100)
     end
 end)
 
+-- ESP DRAWINGS
 local tracers, boxes, skeletons, healthBars, distanceTexts, nameTexts, weaponTexts = {}, {}, {}, {}, {}, {}, {}
 
 local r15Bones = {
@@ -2134,8 +1567,8 @@ local function getPlayerParts(plr)
 end
 
 local boneCache = setmetatable({}, { __mode = "k" })
-local function getBonesFor(cacheKey, char)
-    local cached = boneCache[cacheKey]
+local function getBones(plr, char)
+    local cached = boneCache[plr]
     if cached and cached.char == char then return cached end
     local isR15 = char:FindFirstChild("UpperTorso") ~= nil
     local hasTorso = isR15 or char:FindFirstChild("Torso") ~= nil
@@ -2146,11 +1579,9 @@ local function getBonesFor(cacheKey, char)
         parts[i] = { char:FindFirstChild(bone[1]), char:FindFirstChild(bone[2]) }
     end
     cached = { char = char, parts = parts, count = #bl }
-    boneCache[cacheKey] = cached
+    boneCache[plr] = cached
     return cached
 end
-
-local function getBones(plr, char) return getBonesFor(plr, char) end
 
 local function setupPlayerDrawings(plr)
     if plr ~= LocalPlayer then
@@ -2181,6 +1612,7 @@ for _, plr in pairs(Players:GetPlayers()) do setupPlayerDrawings(plr) end
 Players.PlayerAdded:Connect(setupPlayerDrawings)
 Players.PlayerRemoving:Connect(removePlayerDrawings)
 
+-- RESOURCE ESP
 local resDrawings = {}
 local resFrameId = 0
 
@@ -2200,44 +1632,13 @@ local function getResDrawing(id)
 end
 
 local function resColorFor(kind)
-    if kind == "tree" then return S.espResColorTrees end
-    if kind == "stone" then return S.espResColorStone end
-    if kind == "metal" then return S.espResColorMetal end
-    if kind == "sulfur" then return S.espResColorSulfur end
-    if kind == "hqore" then return S.espResColorHQ end
-    if kind == "hqmore" then return S.espResColorHQMore end
-    return S.espResColorOther
-end
-
-local sleeperDrawings = {}
-
-local function setupSleeperDrawing(model)
-    local d = sleeperDrawings[model]
-    if d then return d end
-    d = {
-        tracer = cheat.utility.new_drawing("Line", {Thickness = 1, Visible = false}),
-        box = cheat.utility.new_drawing("Square", {Thickness = 1, Visible = false, Filled = false}),
-        healthBar = cheat.utility.new_drawing("Square", {Thickness = 1, Visible = false, Filled = true}),
-        distText = cheat.utility.new_drawing("Text", {Size = 14, Center = true, Outline = true, Visible = false}),
-        nameText = cheat.utility.new_drawing("Text", {Size = 14, Center = true, Outline = true, Visible = false}),
-        weaponText = cheat.utility.new_drawing("Text", {Size = 12, Center = true, Outline = true, Visible = false}),
-        skeleton = {},
-    }
-    for i = 1, 15 do
-        d.skeleton[i] = cheat.utility.new_drawing("Line", {Thickness = 1, Visible = false})
-    end
-    sleeperDrawings[model] = d
-    return d
-end
-
-local function removeSleeperDrawing(model)
-    local d = sleeperDrawings[model]
-    if not d then return end
-    for _, k in ipairs({"tracer","box","healthBar","distText","nameText","weaponText"}) do
-        pcall(function() d[k]:Remove() end)
-    end
-    for _, l in ipairs(d.skeleton) do pcall(function() l:Remove() end) end
-    sleeperDrawings[model] = nil
+    if kind == "tree" then return S.espResColorTrees:get() end
+    if kind == "stone" then return S.espResColorStone:get() end
+    if kind == "metal" then return S.espResColorMetal:get() end
+    if kind == "sulfur" then return S.espResColorSulfur:get() end
+    if kind == "hqore" then return S.espResColorHQ:get() end
+    if kind == "hqmore" then return S.espResColorHQMore:get() end
+    return S.espResColorOther:get()
 end
 
 -- MAIN ESP LOOP
@@ -2245,14 +1646,11 @@ cheat.utility.new_renderstepped(function()
     local cam = Workspace.CurrentCamera
     if not cam then return end
     local screenSize = cam.ViewportSize
-    local halfX, halfY = screenSize.X * 0.5, screenSize.Y * 0.5
-    local bottomOrigin = Vector2.new(halfX, screenSize.Y)
-    local centerOrigin = Vector2.new(halfX, halfY)
     local camPos = cam.CFrame.Position
-    local playerEspOn = S.espPlayers
-    local xrayOn = isMobile and S.espXray or (S.espXrayMode == "Toggle" and (S.espXray and xrayToggled) or (S.espXray and xrayHeld))
+    local playerEspOn = S.espPlayers:get()
+    local xrayOn = isMobile and S.espXray:get() or (S.espXrayMode:get() == "Toggle" and (S.espXray:get() and xrayToggled) or (S.espXray:get() and xrayHeld))
 
-    if not S.espXray then xrayToggled = false xrayHeld = false end
+    if not S.espXray:get() then xrayToggled = false xrayHeld = false end
     if xrayOn and not xrayState.active then enableXrayModifier()
     elseif not xrayOn and xrayState.active then disableXrayModifier() end
 
@@ -2260,7 +1658,7 @@ cheat.utility.new_renderstepped(function()
         local now = os.clock()
         if now - xrayState.lastReapply > 2 then
             xrayState.lastReapply = now
-            local amount = S.espXrayTransparency
+            local amount = S.espXrayTransparency:get()
             for v in pairs(xrayState.parts) do
                 if v and v.Parent and v.LocalTransparencyModifier ~= amount then
                     pcall(function() v.LocalTransparencyModifier = amount end)
@@ -2269,28 +1667,28 @@ cheat.utility.new_renderstepped(function()
         end
     end
 
-    local playerMaxDist = xrayOn and S.espXrayDistance or S.espMaxDistance
+    local playerMaxDist = xrayOn and S.espXrayDistance:get() or S.espMaxDistance:get()
     local playerMaxDistSq = playerMaxDist * playerMaxDist
-    local hlFill = 0.5 local hlOutline = 0
+    local hlFill = 0.5 local hlOutline = 0 local hlDepth = Enum.HighlightDepthMode.AlwaysOnTop
 
-    local espTracersOn = S.espTracers
-    local espBoxOn = S.espBox
-    local espSkelOn = S.espSkeleton
-    local espHealthOn = S.espHealth
-    local espDistOn = S.espDistance
-    local espNameOn = S.espName
-    local espWeaponOn = S.espWeapon
-    local ct = S.teamPlayers
-    local teamCol = S.teamColor
-    local espCol = S.espColor
-    local sleeperCol = S.sleeperColor
-    local tracerUseESP = S.espTracerUseESP
-    local tracerCol = S.espTracerColor
-    local tracerOrigin = S.espTracerOrigin
-    local boxUseESP = S.espBoxUseESP
-    local boxCol = S.espBoxColor
-    local skelUseESP = S.espSkeletonUseESP
-    local skelCol = S.espSkeletonColor
+    local espTracersOn = S.espTracers:get()
+    local espBoxOn = S.espBox:get()
+    local espSkelOn = S.espSkeleton:get()
+    local espHealthOn = S.espHealth:get()
+    local espDistOn = S.espDistance:get()
+    local espNameOn = S.espName:get()
+    local espWeaponOn = S.espWeapon:get()
+    local ct = S.teamPlayers:get()
+    local teamCol = S.teamColor:get()
+    local espCol = S.espColor:get()
+    local sleeperCol = S.sleeperColor:get()
+    local tracerUseESP = S.espTracerUseESP:get()
+    local tracerCol = S.espTracerColor:get()
+    local tracerOrigin = S.espTracerOrigin:get()
+    local boxUseESP = S.espBoxUseESP:get()
+    local boxCol = S.espBoxColor:get()
+    local skelUseESP = S.espSkeletonUseESP:get()
+    local skelCol = S.espSkeletonColor:get()
     local anyPlayerDraw = espBoxOn or espSkelOn or espTracersOn or espHealthOn or espDistOn or espNameOn or espWeaponOn
 
     for plr, tracer in pairs(tracers) do
@@ -2335,7 +1733,7 @@ cheat.utility.new_renderstepped(function()
             if espTracersOn then
                 local pos, on = worldToScreen(parts.head.Position)
                 if on then
-                    local o = tracerOrigin == "Bottom" and bottomOrigin or centerOrigin
+                    local o = tracerOrigin == "Bottom" and Vector2.new(screenSize.X/2, screenSize.Y) or Vector2.new(screenSize.X/2, screenSize.Y/2)
                     tracer.From = o tracer.To = pos
                     tracer.Color = tracerUseESP and baseColor or tracerCol
                     tracer.Visible = true
@@ -2435,151 +1833,56 @@ cheat.utility.new_renderstepped(function()
 
     local sleepersFolder = Workspace:FindFirstChild("Sleepers")
     if sleepersFolder then
-        local sleeperOn = playerEspOn or S.espSleepers
-        local showSleeperDrawings = S.espSleepers
-
-        for _, model in pairs(sleepersFolder:GetChildren()) do
-            if model:IsA("Model") then
-                local entry = sleeperHighlights[model]
-                local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
-                local head = model:FindFirstChild("Head")
-                local hum = model:FindFirstChildOfClass("Humanoid")
-                local withinDist = false
-                if root then
-                    local dvec = root.Position - camPos
-                    withinDist = (dvec.X*dvec.X + dvec.Y*dvec.Y + dvec.Z*dvec.Z) <= playerMaxDistSq
-                end
-
-                if sleeperOn and withinDist then
-                    if entry and entry.hl and entry.hl.Parent then
-                        if entry.hl.FillColor ~= sleeperCol then
-                            entry.hl.FillColor = sleeperCol
-                            entry.hl.OutlineColor = sleeperCol
-                        end
-                        entry.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                    else
-                        if entry and entry.hl then pcall(function() entry.hl:Destroy() end) end
-                        local hl = Instance.new("Highlight")
-                        hl.Name = "ESP" hl.Adornee = model
-                        hl.FillColor = sleeperCol hl.OutlineColor = sleeperCol
-                        hl.FillTransparency = hlFill hl.OutlineTransparency = hlOutline
-                        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        hl.Parent = model
-                        sleeperHighlights[model] = { hl = hl }
+        if playerEspOn then
+            for _, model in pairs(sleepersFolder:GetChildren()) do
+                if model:IsA("Model") then
+                    local entry = sleeperHighlights[model]
+                    local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+                    local withinDist = false
+                    if root then
+                        local dvec = root.Position - camPos
+                        withinDist = (dvec.X*dvec.X + dvec.Y*dvec.Y + dvec.Z*dvec.Z) <= playerMaxDistSq
                     end
-                else
-                    if entry and entry.hl then pcall(function() entry.hl:Destroy() end) sleeperHighlights[model] = nil end
-                end
-
-                if showSleeperDrawings and withinDist and head and root then
-                    local d = setupSleeperDrawing(model)
-                    local baseColor = sleeperCol
-
-                    if espTracersOn then
-                        local pos, on = worldToScreen(head.Position)
-                        if on then
-                            local o = tracerOrigin == "Bottom" and bottomOrigin or centerOrigin
-                            d.tracer.From = o d.tracer.To = pos
-                            d.tracer.Color = tracerUseESP and baseColor or tracerCol
-                            d.tracer.Visible = true
-                        else d.tracer.Visible = false end
-                    elseif d.tracer.Visible then d.tracer.Visible = false end
-
-                    local hp, onH = worldToScreen(head.Position + Vector3.new(0,1,0))
-                    local rp, onR = worldToScreen(root.Position - Vector3.new(0,3.5,0))
-                    if onH and onR then
-                        local h = math.abs(hp.Y - rp.Y) local w = h / 1.8
-                        local bc = boxUseESP and baseColor or boxCol
-                        if espBoxOn then
-                            d.box.Size = Vector2.new(w, h) d.box.Position = Vector2.new(hp.X - w/2, hp.Y)
-                            d.box.Color = bc d.box.Visible = true
-                        else d.box.Visible = false end
-                        if espHealthOn and hum then
-                            local maxH = math.max(hum.MaxHealth, 1)
-                            local frac = math.clamp(hum.Health / maxH, 0, 1)
-                            d.healthBar.Size = Vector2.new(3, h * frac)
-                            d.healthBar.Position = Vector2.new(hp.X - w/2 - 5, hp.Y + (h - h * frac))
-                            d.healthBar.Color = Color3.fromHSV(frac * 0.33, 1, 1)
-                            d.healthBar.Visible = true
-                        else d.healthBar.Visible = false end
-                        if espDistOn then
-                            local dvec = root.Position - camPos
-                            d.distText.Text = tostring(math.floor(math.sqrt(dvec.X*dvec.X + dvec.Y*dvec.Y + dvec.Z*dvec.Z))) .. "m"
-                            d.distText.Position = Vector2.new(hp.X, rp.Y + 15) d.distText.Color = bc d.distText.Visible = true
-                        else d.distText.Visible = false end
-                        if espNameOn then
-                            d.nameText.Text = model.Name d.nameText.Position = Vector2.new(hp.X, hp.Y - 15)
-                            d.nameText.Color = bc d.nameText.Visible = true
-                        else d.nameText.Visible = false end
-                        if espWeaponOn then
-                            local tool = model:FindFirstChildOfClass("Tool")
-                            if tool then
-                                d.weaponText.Text = tool.Name d.weaponText.Position = Vector2.new(hp.X, hp.Y - 30)
-                                d.weaponText.Color = bc d.weaponText.Visible = true
-                            elseif d.weaponText.Visible then d.weaponText.Visible = false end
-                        elseif d.weaponText.Visible then d.weaponText.Visible = false end
-                    else
-                        d.box.Visible = false d.healthBar.Visible = false d.distText.Visible = false d.nameText.Visible = false
-                        if d.weaponText.Visible then d.weaponText.Visible = false end
-                    end
-
-                    if espSkelOn then
-                        local bc2 = getBonesFor(model, model)
-                        if bc2 then
-                            local sc = skelUseESP and baseColor or skelCol
-                            local lines = d.skeleton
-                            for i = 1, bc2.count do
-                                local p = bc2.parts[i]
-                                local line = lines[i]
-                                local p1, p2 = p[1], p[2]
-                                if p1 and p2 then
-                                    local s1, o1 = worldToScreen(p1.Position)
-                                    local s2, o2 = worldToScreen(p2.Position)
-                                    if o1 and o2 then
-                                        line.From = s1 line.To = s2
-                                        line.Color = sc line.Visible = true
-                                    else line.Visible = false end
-                                else line.Visible = false end
+                    if withinDist then
+                        if entry and entry.hl and entry.hl.Parent then
+                            if entry.hl.FillColor ~= sleeperCol then
+                                entry.hl.FillColor = sleeperCol
+                                entry.hl.OutlineColor = sleeperCol
                             end
-                            for i = bc2.count + 1, #lines do lines[i].Visible = false end
+                            entry.hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
                         else
-                            for _, l in ipairs(d.skeleton) do l.Visible = false end
+                            if entry and entry.hl then pcall(function() entry.hl:Destroy() end) end
+                            local hl = Instance.new("Highlight")
+                            hl.Name = "ESP" hl.Adornee = model
+                            hl.FillColor = sleeperCol hl.OutlineColor = sleeperCol
+                            hl.FillTransparency = hlFill hl.OutlineTransparency = hlOutline
+                            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                            hl.Parent = model
+                            sleeperHighlights[model] = { hl = hl }
                         end
                     else
-                        for _, l in ipairs(d.skeleton) do l.Visible = false end
-                    end
-                else
-                    local d = sleeperDrawings[model]
-                    if d then
-                        d.tracer.Visible = false
-                        d.box.Visible = false
-                        d.healthBar.Visible = false
-                        d.distText.Visible = false
-                        d.nameText.Visible = false
-                        d.weaponText.Visible = false
-                        for _, l in ipairs(d.skeleton) do l.Visible = false end
+                        if entry and entry.hl then pcall(function() entry.hl:Destroy() end) sleeperHighlights[model] = nil end
                     end
                 end
             end
-        end
-
-        for model, entry in pairs(sleeperHighlights) do
-            if not model.Parent then pcall(function() entry.hl:Destroy() end) sleeperHighlights[model] = nil end
-        end
-        for model, _ in pairs(sleeperDrawings) do
-            if not model.Parent then removeSleeperDrawing(model) end
+            for model, entry in pairs(sleeperHighlights) do
+                if not model.Parent then pcall(function() entry.hl:Destroy() end) sleeperHighlights[model] = nil end
+            end
+        else
+            for _, entry in pairs(sleeperHighlights) do pcall(function() entry.hl:Destroy() end) end
+            table.clear(sleeperHighlights)
         end
     end
 
-    if S.espResources then
+    if S.espResources:get() then
         refreshResourceCache()
         resFrameId = resFrameId + 1
-        local maxDist = S.espResMaxDistance
+        local maxDist = S.espResMaxDistance:get()
         local maxDistSq = maxDist * maxDist
-        local showBox = S.espResBox
-        local showName = S.espResName
-        local showDist = S.espResDistance
-        local showHL = S.espResHighlight
+        local showBox = S.espResBox:get()
+        local showName = S.espResName:get()
+        local showDist = S.espResDistance:get()
+        local showHL = S.espResHighlight:get()
         for _, entry in ipairs(resourceCache) do
             local model, hit, kind = entry.model, entry.hit, entry.kind
             if model.Parent and hit.Parent then
@@ -2639,135 +1942,101 @@ cheat.utility.new_renderstepped(function()
 end)
 
 -- INPUT
+
 local function trackConnection(conn) table.insert(inputConnections, conn) return conn end
 
 local function getInputKey(input, keyString)
-    if keyString == "" then return false end
-    local lower = keyString:lower()
+    if typeof(keyString) == "EnumItem" then
+        keyString = keyString.Name
+    end
+    if type(keyString) ~= "string" or keyString == "" then return false end
+    local ks = keyString:gsub("^Enum%.KeyCode%.", ""):gsub("^Enum%.UserInputType%.", "")
+    local lower = ks:lower()
     if input.UserInputType == Enum.UserInputType.MouseButton1 and lower == "mousebutton1" then return true end
     if input.UserInputType == Enum.UserInputType.MouseButton2 and lower == "mousebutton2" then return true end
     if input.UserInputType == Enum.UserInputType.MouseButton3 and lower == "mousebutton3" then return true end
     if input.UserInputType == Enum.UserInputType.Keyboard then
-        local ok, kc = pcall(function() return Enum.KeyCode[keyString] end)
+        if input.KeyCode.Name:lower() == lower then return true end
+        local ok, kc = pcall(function() return Enum.KeyCode[ks] end)
         if ok and kc and input.KeyCode == kc then return true end
+        local ok2, kc2 = pcall(function() return Enum.KeyCode[ks:upper()] end)
+        if ok2 and kc2 and input.KeyCode == kc2 then return true end
     end
-    return false
-end
-
-local function isKeyDown(keyString)
-    if keyString == "" then return false end
-    local lower = keyString:lower()
-    if lower == "mousebutton1" then return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end
-    if lower == "mousebutton2" then return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) end
-    if lower == "mousebutton3" then return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton3) end
-    local ok, kc = pcall(function() return Enum.KeyCode[keyString] end)
-    if ok and kc then return UserInputService:IsKeyDown(kc) end
     return false
 end
 
 local zoomHeld, zoomToggled = false, false
-local defaultFov = getgenv().BismuthDefaultFov or 70
+local defaultFov = nil
 local floorDropHeld, floorDropToggled = false, false
-local aimbotHeld, aimbotToggled = false, false
-local silentHeld, silentToggled = false, false
-local triggerHeld, triggerToggled = false, false
-local flyHeld, flyToggled = false, false
-local noclipHeld, noclipToggled = false, false
-local freecamHeld, freecamToggled = false, false
+
+cheat.utility.new_renderstepped(function()
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    if not defaultFov then defaultFov = cam.FieldOfView end
+
+    if not S.zoomEnabled:get() then
+        zoomToggled = false
+        zoomHeld = false
+    end
+
+    local zoomActive
+    if not S.zoomEnabled:get() then
+        zoomActive = false
+    elseif isMobile then
+        zoomActive = true
+    elseif S.zoomMode:get() == "Toggle" then
+        zoomActive = zoomToggled
+    else
+        zoomActive = zoomHeld
+    end
+
+    if zoomActive then
+        if cam.FieldOfView ~= S.zoomAmount:get() then
+            cam.FieldOfView = S.zoomAmount:get()
+        end
+    elseif S.fovEnabled:get() then
+        if cam.FieldOfView ~= S.fovValue:get() then
+            cam.FieldOfView = S.fovValue:get()
+        end
+    else
+        if cam.FieldOfView ~= defaultFov then
+            cam.FieldOfView = defaultFov
+        end
+    end
+end)
 
 trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
-    if S.zoomEnabled and getInputKey(input, S.zoomKey) then
-        if S.zoomMode == "Toggle" then zoomToggled = not zoomToggled
+    if not S.zoomEnabled:get() then return end
+    if getInputKey(input, S.zoomKey:get()) then
+        if S.zoomMode:get() == "Toggle" then zoomToggled = not zoomToggled
         else zoomHeld = true end
-    end
-    if S.espXray and getInputKey(input, S.espXrayKey) then
-        if S.espXrayMode == "Toggle" then xrayToggled = not xrayToggled
-        else xrayHeld = true end
-    end
-    if S.floorDropEnabled and getInputKey(input, S.floorDropKey) then
-        if S.floorDropMode == "Toggle" then floorDropToggled = not floorDropToggled
-        else floorDropHeld = true end
-    end
-    if S.aimbot and getInputKey(input, S.aimbotKey) then
-        if S.aimbotMode == "Toggle" then aimbotToggled = not aimbotToggled
-        else aimbotHeld = true end
-    end
-    if S.silentAim and getInputKey(input, S.silentAimKey) then
-        if S.silentAimMode == "Toggle" then silentToggled = not silentToggled
-        else silentHeld = true end
-    end
-    if S.triggerBot and getInputKey(input, S.triggerBotKey) then
-        if S.triggerBotMode == "Toggle" then triggerToggled = not triggerToggled
-        else triggerHeld = true end
-    end
-    if S.flyEnabled and getInputKey(input, S.flyKey) then
-        if S.flyMode == "Toggle" then flyToggled = not flyToggled
-        else flyHeld = true end
-    end
-    if S.noclipEnabled and getInputKey(input, S.noclipKey) then
-        if S.noclipMode == "Toggle" then noclipToggled = not noclipToggled
-        else noclipHeld = true end
-    end
-    if S.freecamEnabled and getInputKey(input, S.freecamKey) then
-        if S.freecamMode == "Toggle" then freecamToggled = not freecamToggled
-        else freecamHeld = true end
-    end
-end))
-
-trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-    local focused = false
-    pcall(function() focused = UserInputService:GetFocusedTextBox() ~= nil end)
-    if focused then return end
-    local key = Enum.KeyCode[S.toggleKey or "RightShift"] or Enum.KeyCode.RightShift
-    if input.KeyCode == key then
-        shown = not shown
     end
 end))
 
 trackConnection(UserInputService.InputEnded:Connect(function(input)
-    if getInputKey(input, S.zoomKey) then zoomHeld = false end
-    if getInputKey(input, S.espXrayKey) then xrayHeld = false end
-    if getInputKey(input, S.floorDropKey) then floorDropHeld = false end
-    if getInputKey(input, S.aimbotKey) then aimbotHeld = false end
-    if getInputKey(input, S.silentAimKey) then silentHeld = false end
-    if getInputKey(input, S.triggerBotKey) then triggerHeld = false end
-    if getInputKey(input, S.flyKey) then flyHeld = false end
-    if getInputKey(input, S.noclipKey) then noclipHeld = false end
-    if getInputKey(input, S.freecamKey) then freecamHeld = false end
+    if getInputKey(input, S.zoomKey:get()) then zoomHeld = false end
 end))
 
 cheat.utility.new_renderstepped(function()
-    if fcRunning then return end
-    local cam = Workspace.CurrentCamera
-    if not cam then return end
-    Camera = cam
-
-    local zoomActive = isMobile and S.zoomEnabled
-        or (S.zoomMode == "Toggle" and (S.zoomEnabled and zoomToggled)
-        or (S.zoomEnabled and zoomHeld))
-    if not S.zoomEnabled then zoomToggled = false zoomHeld = false end
-
+    local zoomActive = isMobile and S.zoomEnabled:get() or (S.zoomMode:get() == "Toggle" and (S.zoomEnabled:get() and zoomToggled) or (S.zoomEnabled:get() and zoomHeld))
+    if not S.zoomEnabled:get() then zoomToggled = false zoomHeld = false end
     if zoomActive then
-        if cam.FieldOfView ~= S.zoomAmount then cam.FieldOfView = S.zoomAmount end
-    elseif S.fovEnabled then
-        if cam.FieldOfView ~= S.fovValue then cam.FieldOfView = S.fovValue end
+        if Camera.FieldOfView ~= S.zoomAmount:get() then Camera.FieldOfView = S.zoomAmount:get() end
     else
-        if cam.FieldOfView ~= defaultFov then cam.FieldOfView = defaultFov end
+        if not S.fovEnabled:get() and Camera.FieldOfView ~= defaultFov then Camera.FieldOfView = defaultFov end
     end
 end)
 
 cheat.utility.new_renderstepped(function()
-    if not S.floorDropEnabled then
+    if not S.floorDropEnabled:get() then
         if floorDropToggled then floorDropToggled = false end
         floorDropHeld = false
         return
     end
     local active
     if isMobile then active = true
-    elseif S.floorDropMode == "Toggle" then active = floorDropToggled
+    elseif S.floorDropMode:get() == "Toggle" then active = floorDropToggled
     else active = floorDropHeld end
     if not active then return end
 
@@ -2791,9 +2060,21 @@ cheat.utility.new_renderstepped(function()
     end
 end)
 
+trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if not S.espXray:get() then return end
+    if not getInputKey(input, S.espXrayKey:get()) then return end
+    if S.espXrayMode:get() == "Toggle" then xrayToggled = not xrayToggled
+    else xrayHeld = true end
+end))
+
+trackConnection(UserInputService.InputEnded:Connect(function(input)
+    if getInputKey(input, S.espXrayKey:get()) then xrayHeld = false end
+end))
+
 -- TARGET FINDING
 local function isMate(plr)
-    local ct = S.teamPlayers
+    local ct = S.teamPlayers:get()
     if ct then for _, n in ipairs(ct) do if n == plr.Name then return true end end end
     if plr.Team and LocalPlayer.Team and plr.Team == LocalPlayer.Team then return true end
     return false
@@ -2801,42 +2082,36 @@ end
 
 local function findTarget(fov, partName, maxDist, teamCheck, wallCheck, params)
     if not LocalPlayer.Character then return nil end
+    local closest, shortest = nil, fov
     local cam = Workspace.CurrentCamera
     if not cam then return nil end
     local center = cam.ViewportSize / 2
-    local origin = cam.CFrame.Position
-    local closest, shortest = nil, fov
-    local targetPart = nil
+    local camPos = cam.CFrame.Position
+    table.clear(raycastFilter)
+    raycastFilter[1] = LocalPlayer.Character
+    raycastFilter[2] = cam
+    params.FilterDescendantsInstances = raycastFilter
 
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character then
-            local char = plr.Character
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            local part = char:FindFirstChild(partName) or char:FindFirstChild("Head")
-            if hum and part and hum.Health > 0 then
-                if not (teamCheck and isMate(plr)) then
-                    local dist = (part.Position - origin).Magnitude
-                    if dist <= maxDist then
-                        local sp, on = cam:WorldToViewportPoint(part.Position)
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local parts = getPlayerParts(plr)
+            if parts and parts.hum and parts.hum.Health > 0 and not (teamCheck and isMate(plr)) then
+                local pName = partName
+                if pName == "Torso" and parts.char:FindFirstChild("UpperTorso") then pName = "UpperTorso" end
+                local tp = parts.char:FindFirstChild(pName)
+                if tp then
+                    local dvec = tp.Position - camPos
+                    if dvec.X*dvec.X + dvec.Y*dvec.Y + dvec.Z*dvec.Z <= maxDist*maxDist then
+                        local sp, on = worldToScreen(tp.Position)
                         if on then
-                            local dx = sp.X - center.X
-                            local dy = sp.Y - center.Y
-                            local d = math.sqrt(dx*dx + dy*dy)
+                            local d = (sp - center).Magnitude
                             if d < shortest then
-                                local blocked = false
-                                if wallCheck and params then
-                                    local dir = part.Position - origin
-                                    params.FilterDescendantsInstances = { LocalPlayer.Character, char }
-                                    local res = Workspace:Raycast(origin, dir, params)
-                                    if res and res.Instance and not res.Instance:IsDescendantOf(char) then
-                                        blocked = true
-                                    end
+                                local canSee = true
+                                if wallCheck then
+                                    local r = Workspace:Raycast(camPos, tp.Position - camPos, params)
+                                    if r and not r.Instance:IsDescendantOf(parts.char) then canSee = false end
                                 end
-                                if not blocked then
-                                    shortest = d
-                                    closest = plr
-                                    targetPart = part
-                                end
+                                if canSee then shortest = d closest = tp end
                             end
                         end
                     end
@@ -2844,265 +2119,1032 @@ local function findTarget(fov, partName, maxDist, teamCheck, wallCheck, params)
             end
         end
     end
-    return closest, targetPart
+
+    local sf = Workspace:FindFirstChild("Sleepers")
+    if sf then
+        for _, model in pairs(sf:GetChildren()) do
+            if model:IsA("Model") then
+                local pName = partName
+                if pName == "Torso" and model:FindFirstChild("UpperTorso") then pName = "UpperTorso" end
+                local tp = model:FindFirstChild(pName)
+                if tp then
+                    local dvec = tp.Position - camPos
+                    if dvec.X*dvec.X + dvec.Y*dvec.Y + dvec.Z*dvec.Z <= maxDist*maxDist then
+                        local sp, on = worldToScreen(tp.Position)
+                        if on then
+                            local d = (sp - center).Magnitude
+                            if d < shortest then
+                                local canSee = true
+                                if wallCheck then
+                                    local r = Workspace:Raycast(camPos, tp.Position - camPos, params)
+                                    if r and not r.Instance:IsDescendantOf(model) then canSee = false end
+                                end
+                                if canSee then shortest = d closest = tp end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-- STATE
+local aimbotHeld, aimbotToggled = false, false
+local silentHeld, silentToggled = false, false
+local triggerToggled = false
+
+if not isMobile then
+    trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
+        if gp then return end
+        if getInputKey(input, S.aimbotKey:get()) then
+            if S.aimbotMode:get() == "Toggle" then aimbotToggled = not aimbotToggled
+            else aimbotHeld = true end
+        end
+        if getInputKey(input, S.floorDropKey:get()) then
+            if S.floorDropMode:get() == "Toggle" then floorDropToggled = not floorDropToggled
+            else floorDropHeld = true end
+        end
+        if S.freecamEnabled:get() and getInputKey(input, S.freecamKey:get()) then
+            if S.freecamMode:get() == "Toggle" then
+                S.freecamActive:set(not S.freecamActive:get())
+            else
+                S.freecamActive:set(true)
+            end
+        end
+        if getInputKey(input, S.silentAimKey:get()) then
+            if S.silentAimMode:get() == "Toggle" then silentToggled = not silentToggled
+            else silentHeld = true end
+        end
+        if getInputKey(input, S.triggerBotKey:get()) then triggerToggled = not triggerToggled end
+        if S.flyEnabled:get() and getInputKey(input, S.flyKey:get()) then
+            if S.flyMode:get() == "Toggle" then S.flyActive:set(not S.flyActive:get())
+            else S.flyActive:set(true) end
+        end
+        if S.noclipEnabled:get() and getInputKey(input, S.noclipKey:get()) then
+            if S.noclipMode:get() == "Toggle" then S.noclipActive:set(not S.noclipActive:get())
+            else S.noclipActive:set(true) end
+        end
+    end))
+
+    trackConnection(UserInputService.InputEnded:Connect(function(input)
+        if S.freecamMode:get() == "Hold" and getInputKey(input, S.freecamKey:get()) then S.freecamActive:set(false) end
+        if getInputKey(input, S.floorDropKey:get()) then floorDropHeld = false end
+        if getInputKey(input, S.aimbotKey:get()) then aimbotHeld = false end
+        if getInputKey(input, S.silentAimKey:get()) then silentHeld = false end
+        if S.flyMode:get() == "Hold" and getInputKey(input, S.flyKey:get()) then S.flyActive:set(false) end
+        if S.noclipMode:get() == "Hold" and getInputKey(input, S.noclipKey:get()) then S.noclipActive:set(false) end
+    end))
+else
+    cheat.utility.new_renderstepped(function()
+        if fcRunning then return end
+        aimbotToggled = S.aimbot:get() aimbotHeld = S.aimbot:get()
+        silentToggled = S.silentAim:get() silentHeld = S.silentAim:get()
+        triggerToggled = S.triggerBot:get()
+        if S.flyActive:get() ~= S.flyEnabled:get() then S.flyActive:set(S.flyEnabled:get()) end
+        if S.noclipActive:get() ~= S.noclipEnabled:get() then S.noclipActive:set(S.noclipEnabled:get()) end
+    end)
 end
 
 -- AIMBOT
-local function moveMouseToTarget(part, smooth)
-    local cam = Workspace.CurrentCamera
-    if not cam or not part then return end
-    local sp, on = cam:WorldToViewportPoint(part.Position)
-    if not on then return end
-    local vp = cam.ViewportSize
-    local cx, cy = vp.X * 0.5, vp.Y * 0.5
-    local dx, dy = sp.X - cx, sp.Y - cy
-    if smooth and smooth > 0 then
-        local factor = 1 - smooth
-        dx = dx * factor
-        dy = dy * factor
-    end
-    if mousemoverel then
-        mousemoverel(dx, dy)
-    else
-        cam.CFrame = CFrame.new(cam.CFrame.Position, part.Position)
-    end
-end
-
-cheat.utility.new_renderstepped(function()
-    if not S.aimbot then
-        aimbotToggled = false
-        aimbotHeld = false
-        return
-    end
-    local active
-    if isMobile then active = true
-    elseif S.aimbotMode == "Toggle" then active = aimbotToggled
-    else active = aimbotHeld end
-    if not active then return end
-
-    local plr, part = findTarget(S.fovAim, S.aimPart, S.aimbotMaxDistance, S.teamCheck, S.wallCheck, raycastParams)
-    if not part then return end
-
-    local origin = getShotOrigin()
-    local predicted = getPredicted(part, origin, S.aimbotPrediction, S.aimbotPredictionTime)
-    if not predicted then return end
-
+RunService:BindToRenderStep("BismuthAimbot", Enum.RenderPriority.Camera.Value + 50, function()
+    if not S.aimbot:get() then return end
+    if not (aimbotHeld or aimbotToggled) then return end
+    local t = findTarget(S.fovAim:get(), S.aimPart:get(), S.aimbotMaxDistance:get(), S.teamCheck:get(), S.wallCheck:get(), raycastParams)
+    if not t then return end
     local cam = Workspace.CurrentCamera
     if not cam then return end
-    local sp, on = cam:WorldToViewportPoint(predicted)
-    if not on then return end
-    local vp = cam.ViewportSize
-    local cx, cy = vp.X * 0.5, vp.Y * 0.5
-    local dx, dy = sp.X - cx, sp.Y - cy
-    local smooth = tonumber(S.aimbotSmoothness) or 0
-    if smooth > 0 then
-        local factor = 1 - smooth
-        dx = dx * factor
-        dy = dy * factor
-    end
-    if mousemoverel then
-        mousemoverel(dx, dy)
-    else
-        cam.CFrame = CFrame.new(cam.CFrame.Position, predicted)
-    end
+    local origin = cam.CFrame.Position
+    local pos = getPredicted(t, origin, S.aimbotPrediction:get(), S.aimbotPredictionTime:get()) or t.Position
+    local goal = CFrame.new(cam.CFrame.Position, pos)
+    local sm = S.aimbotSmoothness:get()
+    if sm > 0.001 then cam.CFrame = cam.CFrame:Lerp(goal, math.clamp(1 - sm, 0.01, 1))
+    else cam.CFrame = goal end
 end)
 
--- SILENT AIM
-local silentAccum = 0
+-- SILENT AIM (Fire + Bow + DoubleBarrel)
+local silentFireAccum = 0
 
-local function performSilentShot(targetPart)
+local function getEquippedWeaponType()
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then return nil end
+    local n = tool.Name:lower()
+    if n:find("bow") or n:find("arc") then return "bow" end
+    if n:find("double") or n:find("barrel") or n:find("shotgun") then return "doublebarrel" end
+    return "firearm"
+end
+
+local function doSilentShot()
+    local t = findTarget(S.silentAimFov:get(), S.silentAimPart:get(), S.silentAimMaxDistance:get(), S.silentAimTeamCheck:get(), S.silentAimWallCheck:get(), raycastParams)
+    if not t then return end
     local origin = getShotOrigin()
-    local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
-    local name = tool and tool.Name:lower() or ""
-    local predicted, dir
-    if name:find("bow") then
-        predicted = getBowPredicted(targetPart, origin, S.silentAimPrediction, S.silentAimPredictionTime, true)
-        if not predicted then return false end
-        dir = predicted - origin
-        return sendBowFire(origin, dir)
-    elseif name:find("double") or name:find("barrel") then
-        predicted = getPredicted(targetPart, origin, S.silentAimPrediction, S.silentAimPredictionTime)
-        if not predicted then return false end
-        dir = predicted - origin
-        return sendDoubleBarrelFire(origin, dir, targetPart, predicted, S.silentAimSeed)
+    if not origin then return end
+    local weapon = getEquippedWeaponType()
+    if weapon == "bow" then
+        if not BowFire then return end
+        local pos = getBowPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get(), true) or t.Position
+        local dir = pos - origin
+        sendBowFire(origin, dir)
+    elseif weapon == "doublebarrel" then
+        if not DoubleBarrelFire then return end
+        local pos = getPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get()) or t.Position
+        local dir = pos - origin
+        sendDoubleBarrelFire(origin, dir, t, pos, S.silentAimSeed:get())
     else
-        predicted = getPredicted(targetPart, origin, S.silentAimPrediction, S.silentAimPredictionTime)
-        if not predicted then return false end
-        dir = predicted - origin
-        return sendFire(origin, dir, targetPart, S.silentAimSeed, false)
+        if not FireRemote then return end
+        local pos = getPredicted(t, origin, S.silentAimPrediction:get(), S.silentAimPredictionTime:get()) or t.Position
+        local dir = pos - origin
+        sendFire(origin, dir, t, S.silentAimSeed:get(), false)
     end
 end
 
 cheat.utility.new_renderstepped(function(dt)
-    if not S.silentAim then
-        silentToggled = false
-        silentHeld = false
-        silentAccum = 0
-        return
+    if not S.silentAim:get() then return end
+    if not (silentHeld or silentToggled) then return end
+    if not S.silentAimAutoFire:get() then return end
+    local weapon = getEquippedWeaponType()
+    if weapon == "bow" then
+        if not BowFire then return end
+    elseif weapon == "doublebarrel" then
+        if not DoubleBarrelFire then return end
+    else
+        if not FireRemote then return end
     end
-    local active
-    if isMobile then active = true
-    elseif S.silentAimMode == "Toggle" then active = silentToggled
-    else active = silentHeld end
-    if not active then silentAccum = 0 return end
-
-    local plr, part = findTarget(S.silentAimFov, S.silentAimPart, S.silentAimMaxDistance, S.silentAimTeamCheck, S.silentAimWallCheck, raycastParams)
-    if not part then silentAccum = 0 return end
-
-    if S.silentAimAutoFire then
-        silentAccum = silentAccum + dt
-        local interval = 1 / math.max(S.silentAimFireRate, 1)
-        if silentAccum >= interval then
-            silentAccum = 0
-            performSilentShot(part)
-        end
-    end
+    silentFireAccum = silentFireAccum + (dt or (1/60))
+    local interval = 1 / math.max(1, S.silentAimFireRate:get())
+    if silentFireAccum < interval then return end
+    silentFireAccum = 0
+    doSilentShot()
 end)
 
-trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if not S.silentAim then return end
-    if not getInputKey(input, S.silentAimKey) then return end
-    if S.silentAimAutoFire then return end
-    local plr, part = findTarget(S.silentAimFov, S.silentAimPart, S.silentAimMaxDistance, S.silentAimTeamCheck, S.silentAimWallCheck, raycastParams)
-    if part then performSilentShot(part) end
-end))
+if not isMobile then
+    trackConnection(UserInputService.InputBegan:Connect(function(input, gp)
+        if gp then return end
+        if not S.silentAim:get() then return end
+        if not (silentHeld or silentToggled) then return end
+        if S.silentAimAutoFire:get() then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        local weapon = getEquippedWeaponType()
+        if weapon == "bow" then
+            if not BowFire then return end
+        elseif weapon == "doublebarrel" then
+            if not DoubleBarrelFire then return end
+        else
+            if not FireRemote then return end
+        end
+        doSilentShot()
+    end))
+end
 
 -- TRIGGER BOT
 local triggerLastFire = 0
 
 cheat.utility.new_renderstepped(function()
-    if not S.triggerBot then
-        triggerToggled = false
-        triggerHeld = false
-        return
-    end
-    local active
-    if isMobile then active = true
-    elseif S.triggerBotMode == "Toggle" then active = triggerToggled
-    else active = triggerHeld end
-    if not active then return end
-
-    local cam = Workspace.CurrentCamera
-    if not cam then return end
-    local plr, part = findTarget(S.triggerBotFov, S.triggerBotPart, S.silentAimMaxDistance, S.triggerBotTeamCheck, S.triggerBotWallCheck, raycastParams)
-    if not part then return end
-
-    local now = os.clock()
-    if now - triggerLastFire < (S.triggerBotDelay / 1000) then return end
-    triggerLastFire = now
-
+    if not S.triggerBot:get() then return end
+    if not triggerToggled then return end
+    if not FireRemote then return end
+    local now = os.clock() * 1000
+    if now - triggerLastFire < S.triggerBotDelay:get() then return end
+    local t = findTarget(S.triggerBotFov:get(), S.triggerBotPart:get(), 2000, S.triggerBotTeamCheck:get(), S.triggerBotWallCheck:get(), raycastParams)
+    if not t then return end
     local origin = getShotOrigin()
-    local predicted = getPredicted(part, origin, S.triggerBotPrediction, S.triggerBotPredictionTime)
-    if not predicted then return end
-    local dir = predicted - origin
-    sendFire(origin, dir, part, S.triggerBotSeed, true)
+    if not origin then return end
+    triggerLastFire = now
+    local pos = getPredicted(t, origin, S.triggerBotPrediction:get(), 0.08) or t.Position
+    local dir = pos - origin
+    sendFire(origin, dir, t, S.triggerBotSeed:get(), true)
 end)
 
 -- AUTO FARM LOOP
-cheat.utility.new_heartbeat(function()
-    if not S.autoFarm then
-        if autoFarmTarget then
-            clearFarmHighlights()
-            autoFarmTarget = nil
-            autoFarmSwingTarget = nil
-            autoFarmHitPos = nil
-        end
+local lastAutoFarmScan = 0
+local AUTOFARM_SCAN_INTERVAL = 1.0
+local cachedFarmModel, cachedSwingTarget, cachedHitPos = nil, nil, nil
+
+cheat.utility.new_renderstepped(function()
+    if not S.autoFarm:get() then
+        if S.autoFarmShowTarget:get() then clearFarmHighlights() end
+        cachedFarmModel, cachedSwingTarget, cachedHitPos = nil, nil, nil
         return
     end
-    local char = LocalPlayer.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not root or not hum then return end
+    if not SwingRemote then return end
+
     local now = os.clock()
-    if now - autoFarmLastScan >= 0.5 then
-        autoFarmLastScan = now
-        local model, swingTarget, hitPos, dist = findNearestResource(S.autoFarmDistance)
-        if model then
-            autoFarmTarget = model
-            autoFarmSwingTarget = swingTarget
-            autoFarmHitPos = hitPos
-            showFarmTarget(model)
+
+    local needScan = (now - lastAutoFarmScan >= AUTOFARM_SCAN_INTERVAL)
+        or not cachedFarmModel or not cachedFarmModel.Parent
+        or not cachedSwingTarget or not cachedSwingTarget.Parent
+
+    if needScan then
+        lastAutoFarmScan = now
+        local m, st, hp = findNearestResource(S.autoFarmDistance:get())
+        if m and st and hp then
+            cachedFarmModel, cachedSwingTarget, cachedHitPos = m, st, hp
         else
-            clearFarmHighlights()
-            autoFarmTarget = nil
-            autoFarmSwingTarget = nil
-            autoFarmHitPos = nil
+            cachedFarmModel, cachedSwingTarget, cachedHitPos = nil, nil, nil
         end
     end
-    if autoFarmTarget and autoFarmTarget.Parent and autoFarmHitPos then
-        local d = (autoFarmHitPos - root.Position).Magnitude
-        if d > 6 then
-            hum:MoveTo(autoFarmHitPos)
-        elseif now - autoFarmLastSwing >= S.autoFarmDelay then
-            autoFarmLastSwing = now
-            if SwingRemote then
-                pcall(function() SwingRemote:FireServer(autoFarmSwingTarget, autoFarmHitPos) end)
-            end
-        end
+
+    if not cachedFarmModel then
+        if S.autoFarmShowTarget:get() then clearFarmHighlights() end
+        return
+    end
+
+    if now - autoFarmLastSwing < S.autoFarmDelay:get() then return end
+
+    autoFarmLastSwing = now
+    autoFarmTarget = cachedFarmModel
+    pcall(function()
+        SwingRemote:FireServer(cachedSwingTarget, cachedHitPos, Workspace:GetServerTimeNow(), false)
+    end)
+
+    if S.autoFarmShowTarget:get() then
+        clearFarmHighlights()
+        showFarmTarget(cachedFarmModel)
     end
 end)
 
--- FLY / NOCLIP / FREECAM STATE LOOP
-cheat.utility.new_heartbeat(function()
-    local flyActive
-    if isMobile then flyActive = S.flyEnabled
-    elseif S.flyMode == "Toggle" then flyActive = S.flyEnabled and flyToggled
-    else flyActive = S.flyEnabled and flyHeld end
-    if flyActive then enableFlyInternal() else disableFlyInternal() end
-
-    local noclipActive
-    if isMobile then noclipActive = S.noclipEnabled
-    elseif S.noclipMode == "Toggle" then noclipActive = S.noclipEnabled and noclipToggled
-    else noclipActive = S.noclipEnabled and noclipHeld end
-    if noclipActive then enableNoclipInternal() else disableNoclipInternal() end
-
-    local freecamActive
-    if isMobile then freecamActive = S.freecamEnabled
-    elseif S.freecamMode == "Toggle" then freecamActive = S.freecamEnabled and freecamToggled
-    else freecamActive = S.freecamEnabled and freecamHeld end
-    if freecamActive then
+-- FLY / NOCLIP SYNC
+cheat.utility.new_renderstepped(function()
+    if not S.flyEnabled:get() and S.flyActive:get() then S.flyActive:set(false) end
+    if not S.noclipEnabled:get() and S.noclipActive:get() then S.noclipActive:set(false) end
+    if isMobile then
+        if S.flyEnabled:get() ~= S.flyActive:get() then S.flyActive:set(S.flyEnabled:get()) end
+        if S.noclipEnabled:get() ~= S.noclipActive:get() then S.noclipActive:set(S.noclipEnabled:get()) end
+    end
+    if S.flyEnabled:get() and S.flyActive:get() then
+        if not flyState.conn then enableFlyInternal() end
+    else
+        if flyState.conn then disableFlyInternal() end
+    end
+    if S.noclipEnabled:get() and S.noclipActive:get() then
+        if not flyState.noclipActive then enableNoclipInternal() end
+    else
+        if flyState.noclipActive then disableNoclipInternal() end
+    end
+end)
+-- FREECAM SYNC
+cheat.utility.new_renderstepped(function()
+    if not S.freecamEnabled:get() and S.freecamActive:get() then
+        S.freecamActive:set(false)
+    end
+    if isMobile then
+        if S.freecamEnabled:get() ~= S.freecamActive:get() then
+            S.freecamActive:set(S.freecamEnabled:get())
+        end
+    end
+    if S.freecamEnabled:get() and S.freecamActive:get() then
         if not fcRunning then StartFreecam() end
     else
         if fcRunning then StopFreecam() end
     end
 end)
 
--- MISC UPDATERS LOOP
-local lastMiscUpdate = 0
-cheat.utility.new_heartbeat(function()
-    local now = os.clock()
-    if now - lastMiscUpdate < 0.25 then return end
-    lastMiscUpdate = now
-    updateLongNeck()
-    updateAnimate()
+trackConnection(LocalPlayer.CharacterAdded:Connect(function()
+    if fcRunning then StopFreecam() end
+    S.freecamActive:set(false)
+    if flyState.conn then disableFlyInternal() end
+    if flyState.noclipActive then disableNoclipInternal() end
+    aimbotHeld, aimbotToggled = false, false
+    silentHeld, silentToggled = false, false
+    triggerToggled = false
+    zoomHeld, zoomToggled = false, false
+    floorDropHeld, floorDropToggled = false, false
+    xrayHeld, xrayToggled = false, false
+    S.flyActive:set(false)
+    S.noclipActive:set(false)
+    stopCustomAnimation()
+end))
+
+-- INVENTORY DROP BUTTONS
+
+local function findInventoryContainer()
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if not pg then return nil end
+    local inv = pg:FindFirstChild("InventoryGui")
+    if not inv then return nil end
+    local layout = inv:FindFirstChild("Layout")
+    if not layout then return nil end
+    return layout:FindFirstChild("Inventory")
+end
+
+local function handleDropButton(container, name, text, slotRange, state, currentBtn, currentConn, offsetIndex)
+    if not state:get() then
+        if currentBtn then pcall(function() currentBtn:Destroy() end) end
+        if currentConn then pcall(function() currentConn:Disconnect() end) end
+        return nil, nil
+    end
+    if not container then
+        return currentBtn, currentConn
+    end
+    if currentBtn and currentBtn.Parent == container then
+        return currentBtn, currentConn
+    end
+    if currentBtn then pcall(function() currentBtn:Destroy() end) end
+    if currentConn then pcall(function() currentConn:Disconnect() end) end
+
+    local existing = container:FindFirstChild(name)
+    if existing then existing:Destroy() end
+
+    local sortMine = container:FindFirstChild("SortMine")
+    local sortX = sortMine and sortMine.Position.X.Offset or 350
+    local sortY = sortMine and sortMine.Position.Y.Offset or 8
+    local sortW = sortMine and sortMine.Size.X.Offset or 54
+
+    local gap = 6
+    local step = sortW + gap
+    local xPos = sortX - step * offsetIndex
+
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.new(0, sortW, 0, 22)
+    btn.Position = UDim2.new(0, xPos, 0, sortY)
+    btn.AnchorPoint = Vector2.new(0, 0)
+    btn.AutoButtonColor = false
+    btn.Modal = false
+    btn.Selected = false
+    btn.Style = Enum.ButtonStyle.Custom
+    btn.Active = true
+    btn.Visible = true
+    btn.BackgroundColor3 = Color3.fromRGB(94, 92, 87)
+    btn.BackgroundTransparency = 0.1
+    btn.BorderColor3 = Color3.fromRGB(27, 42, 53)
+    btn.BorderSizePixel = 0
+    btn.ZIndex = 3
+    btn.ClipsDescendants = false
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(230, 226, 216)
+    btn.Font = Enum.Font.Unknown
+    btn.TextSize = 7
+    btn.TextScaled = false
+    btn.TextWrapped = false
+    btn.TextXAlignment = Enum.TextXAlignment.Center
+    btn.TextYAlignment = Enum.TextYAlignment.Center
+    btn.RichText = false
+    btn.Parent = container
+
+    local conn = btn.MouseButton1Click:Connect(function()
+        if not InventoryAction then return end
+        for i = slotRange[1], slotRange[2] do
+            pcall(function()
+                InventoryAction:FireServer("drop", i)
+            end)
+            task.wait(0.15 )
+        end
+    end)
+
+    return btn, conn
+end
+
+
+
+-- CONFIG
+
+cheat.utility.new_renderstepped(function()
+    local container = findInventoryContainer()
+    dropAllBtn, dropAllConn = handleDropButton(container, "BismuthDropAll", "DROP ALL", {1, 30}, S.dropAllButton, dropAllBtn, dropAllConn, 1)
+    dropInvBtn, dropInvConn = handleDropButton(container, "BismuthDropInv", "DROP INV", {7, 30}, S.dropInvButton, dropInvBtn, dropInvConn, 2)
+    updateLighting()
     updateJumpLimiter()
     updateFootsteps()
+    updateAnimate()
+    updateLongNeck()
 end)
 
--- LIGHTING LOOP
-local lastLightingUpdate = 0
-cheat.utility.new_heartbeat(function()
-    local now = os.clock()
-    if now - lastLightingUpdate < 0.5 then return end
-    lastLightingUpdate = now
-    updateLighting()
-end)
 
--- ========== 7. UNLOAD EXTENSION ==========
-local baseUnload = cheat.utility.unload
-cheat.utility.unload = function()
-    if cheat.unloaded then return end
-    if imguiConn then
-        pcall(function() imguiConn:Disconnect() end)
-        imguiConn = nil
+local EXCLUDED_FROM_CONFIG = {
+    configList = true, selectedConfig = true, configName = true, renameName = true,
+    flyActive = true, noclipActive = true, teamNick = true, freecamActive = true,
+}
+
+local function getConfigs()
+    local list = {}
+    if isfolder("Bismuth_Configs") then
+        for _, file in ipairs(listfiles("Bismuth_Configs")) do
+            local n = file:match("([^/\\]+)%.json$")
+            if n then table.insert(list, n) end
+        end
     end
-    if StopFreecam then pcall(StopFreecam) end
-    if disableFlyInternal then pcall(disableFlyInternal) end
-    if disableNoclipInternal then pcall(disableNoclipInternal) end
-    if disableXrayModifier then pcall(disableXrayModifier) end
-    clearAllPlayerHighlights()
-    clearAllResHighlights()
-    baseUnload()
+    table.sort(list)
+    return list
 end
-getgenv().BismuthUnload = cheat.utility.unload
+
+local function configExists(name)
+    if not name or name == "" then return false end
+    return isfile("Bismuth_Configs/" .. name .. ".json")
+end
+
+local function saveConfig(name)
+    if not name or name == "" then return end
+    if not isfolder("Bismuth_Configs") then makefolder("Bismuth_Configs") end
+    local data = {}
+    for k, v in pairs(S) do
+        if typeof(v) == "table" and v.get and not EXCLUDED_FROM_CONFIG[k] then
+            local val = v:get()
+            if typeof(val) == "Color3" then data[k] = {r=val.R,g=val.G,b=val.B}
+            else data[k] = val end
+        end
+    end
+    writefile("Bismuth_Configs/" .. name .. ".json", HttpService:JSONEncode(data))
+    S.configList:set(getConfigs())
+    S.selectedConfig:set(name)
+end
+
+local function loadConfig(name)
+    if not name or name == "" then return end
+    local path = "Bismuth_Configs/" .. name .. ".json"
+    if isfile(path) then
+        local ok, dec = pcall(function() return HttpService:JSONDecode(readfile(path)) end)
+        if ok and dec then
+            for k, v in pairs(dec) do
+                if S[k] and S[k].set and not EXCLUDED_FROM_CONFIG[k] then
+                    if type(v) == "table" and v.r then S[k]:set(Color3.new(v.r, v.g, v.b))
+                    else S[k]:set(v) end
+                end
+            end
+            S.flyActive:set(false)
+            S.noclipActive:set(false)
+            updateESP()
+        end
+    end
+end
+
+local function deleteConfig(name)
+    if not name or name == "" then return end
+    local path = "Bismuth_Configs/" .. name .. ".json"
+    if isfile(path) then
+        delfile(path)
+        S.configList:set(getConfigs())
+        if S.selectedConfig:get() == name then S.selectedConfig:set("") end
+    end
+end
+
+local function renameConfig(oldName, newName)
+    if not oldName or oldName == "" or not newName or newName == "" or oldName == newName then return false end
+    local oldPath = "Bismuth_Configs/" .. oldName .. ".json"
+    local newPath = "Bismuth_Configs/" .. newName .. ".json"
+    if not isfile(oldPath) or isfile(newPath) then return false end
+    local ok, content = pcall(function() return readfile(oldPath) end)
+    if not ok or not content then return false end
+    local writeOk = pcall(function() writefile(newPath, content) end)
+    if not writeOk then return false end
+    pcall(function() delfile(oldPath) end)
+    S.configList:set(getConfigs())
+    if S.selectedConfig:get() == oldName then S.selectedConfig:set(newName) end
+    return true
+end
+
+local function duplicateConfig(name)
+    if not name or name == "" then return false end
+    local srcPath = "Bismuth_Configs/" .. name .. ".json"
+    if not isfile(srcPath) then return false end
+    local ok, content = pcall(function() return readfile(srcPath) end)
+    if not ok or not content then return false end
+    local newName = name .. "_copy"
+    local i = 1
+    while isfile("Bismuth_Configs/" .. newName .. ".json") do
+        i = i + 1
+        newName = name .. "_copy" .. i
+    end
+    local writeOk = pcall(function() writefile("Bismuth_Configs/" .. newName .. ".json", content) end)
+    if not writeOk then return false end
+    S.configList:set(getConfigs())
+    S.selectedConfig:set(newName)
+    return true
+end
+
+local deleteConfirm = { pending = nil, at = 0 }
+S.configList:set(getConfigs())
+
+-- RAYFIELD GUI --
+
+local Window = Rayfield:CreateWindow({
+    Name = "Bismuth",
+    LoadingTitle = "Bismuth",
+    LoadingSubtitle = Version,
+    ConfigurationSaving = { Enabled = false },
+    KeySystem = false,
+})
+
+task.spawn(function()
+    for _ = 1, 100 do
+        task.wait(0.1)
+        local found = false
+        for _, parent in ipairs({ game:GetService("CoreGui"), LocalPlayer:WaitForChild("PlayerGui") }) do
+            if parent then
+                for _, v in ipairs(parent:GetChildren()) do
+                    if v:IsA("ScreenGui") and (v.Name:lower():find("rayfield") or v.Name:lower():find("sirius")) then
+                        if v.ResetOnSpawn ~= false then v.ResetOnSpawn = false end
+                        found = true
+                    end
+                end
+            end
+        end
+        if found then break end
+    end
+end)
+
+local uiElements = {}
+local function reg(flag, obj)
+    if flag then uiElements[flag] = obj end
+    return obj
+end
+
+local function normalizeKey(k)
+    if typeof(k) == "EnumItem" then return k.Name end
+    if type(k) == "string" then
+        return (k:gsub("^Enum%.KeyCode%.", ""):gsub("^Enum%.UserInputType%.", ""))
+    end
+    return nil
+end
+
+local function safeKey(stateObj)
+    return function(k)
+        local nk = normalizeKey(k)
+        if nk and nk ~= "" then stateObj:set(nk) end
+    end
+end
+
+local function cb(stateObj)
+    return function(v) stateObj:set(v) end
+end
+
+local function dd(stateObj)
+    return function(o)
+        stateObj:set(type(o) == "table" and o[1] or o)
+    end
+end
+
+local AimTab    = Window:CreateTab("Aimbot", nil)
+local VisualTab = Window:CreateTab("Visual", nil)
+local EspTab    = Window:CreateTab("ESP", nil)
+local FarmTab   = Window:CreateTab("Farm", nil)
+local PlayerTab = Window:CreateTab("Player", nil)
+local MiscTab   = Window:CreateTab("Misc", nil)
+local SetTab    = Window:CreateTab("Settings", nil)
+
+AimTab:CreateSection("Aimbot")
+reg("aimbot", AimTab:CreateToggle({ Name = "Enable Aimbot", CurrentValue = S.aimbot:get(), Flag = "aimbot", Callback = cb(S.aimbot) }))
+reg("aimbotKey", AimTab:CreateKeybind({ Name = "Aimbot Key", CurrentKeybind = normalizeKey(S.aimbotKey:get()) or "E", HoldToInteract = false, Flag = "aimbotKey", Callback = safeKey(S.aimbotKey) }))
+reg("aimbotMode", AimTab:CreateDropdown({ Name = "Aimbot Mode", Options = {"Hold","Toggle"}, CurrentOption = {S.aimbotMode:get()}, Flag = "aimbotMode", Callback = dd(S.aimbotMode) }))
+reg("aimPart", AimTab:CreateDropdown({ Name = "Aim Part", Options = {"Head","Torso"}, CurrentOption = {S.aimPart:get()}, Flag = "aimPart", Callback = dd(S.aimPart) }))
+reg("fovAim", AimTab:CreateSlider({ Name = "FOV", Range = {0, 800}, Increment = 1, CurrentValue = S.fovAim:get(), Flag = "fovAim", Callback = cb(S.fovAim) }))
+reg("fovColor", AimTab:CreateColorPicker({ Name = "FOV Color", Color = S.fovColor:get(), Flag = "fovColor", Callback = cb(S.fovColor) }))
+reg("fovRainbow", AimTab:CreateToggle({ Name = "FOV Rainbow", CurrentValue = S.fovRainbow:get(), Flag = "fovRainbow", Callback = cb(S.fovRainbow) }))
+reg("aimbotMaxDistance", AimTab:CreateSlider({ Name = "Max Distance", Range = {50, 5000}, Increment = 10, CurrentValue = S.aimbotMaxDistance:get(), Flag = "aimbotMaxDistance", Callback = cb(S.aimbotMaxDistance) }))
+reg("aimbotSmoothness", AimTab:CreateSlider({ Name = "Smoothness", Range = {0, 1}, Increment = 0.01, CurrentValue = S.aimbotSmoothness:get(), Flag = "aimbotSmoothness", Callback = cb(S.aimbotSmoothness) }))
+reg("aimbotPrediction", AimTab:CreateDropdown({ Name = "Prediction", Options = {"auto","manual"}, CurrentOption = {S.aimbotPrediction:get()}, Flag = "aimbotPrediction", Callback = dd(S.aimbotPrediction) }))
+reg("aimbotPredictionTime", AimTab:CreateSlider({ Name = "Prediction Time", Range = {0, 1}, Increment = 0.01, CurrentValue = S.aimbotPredictionTime:get(), Flag = "aimbotPredictionTime", Callback = cb(S.aimbotPredictionTime) }))
+reg("teamCheck", AimTab:CreateToggle({ Name = "Team Check", CurrentValue = S.teamCheck:get(), Flag = "teamCheck", Callback = cb(S.teamCheck) }))
+reg("wallCheck", AimTab:CreateToggle({ Name = "Wall Check", CurrentValue = S.wallCheck:get(), Flag = "wallCheck", Callback = cb(S.wallCheck) }))
+
+AimTab:CreateSection("Silent Aim")
+reg("silentAim", AimTab:CreateToggle({ Name = "Enable Silent Aim", CurrentValue = S.silentAim:get(), Flag = "silentAim", Callback = cb(S.silentAim) }))
+reg("silentAimKey", AimTab:CreateKeybind({ Name = "Silent Aim Key", CurrentKeybind = normalizeKey(S.silentAimKey:get()) or "Q", HoldToInteract = false, Flag = "silentAimKey", Callback = safeKey(S.silentAimKey) }))
+reg("silentAimMode", AimTab:CreateDropdown({ Name = "Silent Mode", Options = {"Hold","Toggle"}, CurrentOption = {S.silentAimMode:get()}, Flag = "silentAimMode", Callback = dd(S.silentAimMode) }))
+reg("silentAimPart", AimTab:CreateDropdown({ Name = "Silent Aim Part", Options = {"Head","Torso"}, CurrentOption = {S.silentAimPart:get()}, Flag = "silentAimPart", Callback = dd(S.silentAimPart) }))
+reg("silentAimFov", AimTab:CreateSlider({ Name = "Silent FOV", Range = {0, 800}, Increment = 1, CurrentValue = S.silentAimFov:get(), Flag = "silentAimFov", Callback = cb(S.silentAimFov) }))
+reg("silentAimMaxDistance", AimTab:CreateSlider({ Name = "Silent Max Distance", Range = {50, 5000}, Increment = 10, CurrentValue = S.silentAimMaxDistance:get(), Flag = "silentAimMaxDistance", Callback = cb(S.silentAimMaxDistance) }))
+reg("silentAimTeamCheck", AimTab:CreateToggle({ Name = "Silent Team Check", CurrentValue = S.silentAimTeamCheck:get(), Flag = "silentAimTeamCheck", Callback = cb(S.silentAimTeamCheck) }))
+reg("silentAimWallCheck", AimTab:CreateToggle({ Name = "Silent Wall Check", CurrentValue = S.silentAimWallCheck:get(), Flag = "silentAimWallCheck", Callback = cb(S.silentAimWallCheck) }))
+reg("silentAimAutoFire", AimTab:CreateToggle({ Name = "Auto Fire", CurrentValue = S.silentAimAutoFire:get(), Flag = "silentAimAutoFire", Callback = cb(S.silentAimAutoFire) }))
+reg("silentAimFireRate", AimTab:CreateSlider({ Name = "Fire Rate", Range = {1, 30}, Increment = 1, CurrentValue = S.silentAimFireRate:get(), Flag = "silentAimFireRate", Callback = cb(S.silentAimFireRate) }))
+reg("silentAimPrediction", AimTab:CreateDropdown({ Name = "Silent Prediction", Options = {"auto","manual"}, CurrentOption = {S.silentAimPrediction:get()}, Flag = "silentAimPrediction", Callback = dd(S.silentAimPrediction) }))
+reg("silentAimPredictionTime", AimTab:CreateSlider({ Name = "Silent Prediction Time", Range = {0, 1}, Increment = 0.01, CurrentValue = S.silentAimPredictionTime:get(), Flag = "silentAimPredictionTime", Callback = cb(S.silentAimPredictionTime) }))
+reg("silentAimSeed", AimTab:CreateInput({ Name = "Seed", CurrentValue = tostring(S.silentAimSeed:get()), PlaceholderText = "auto", RemoveTextAfterFocusLost = false, Flag = "silentAimSeed", Callback = cb(S.silentAimSeed) }))
+reg("silentAimSound", AimTab:CreateToggle({ Name = "Shot Sound", CurrentValue = S.silentAimSound:get(), Flag = "silentAimSound", Callback = cb(S.silentAimSound) }))
+reg("silentAimSoundId", AimTab:CreateInput({ Name = "Sound ID", CurrentValue = tostring(S.silentAimSoundId:get()), PlaceholderText = "138656262630730", RemoveTextAfterFocusLost = false, Flag = "silentAimSoundId", Callback = cb(S.silentAimSoundId) }))
+reg("silentAimSoundVolume", AimTab:CreateSlider({ Name = "Sound Volume", Range = {0, 5}, Increment = 0.05, CurrentValue = S.silentAimSoundVolume:get(), Flag = "silentAimSoundVolume", Callback = cb(S.silentAimSoundVolume) }))
+
+AimTab:CreateSection("Trigger Bot")
+reg("triggerBot", AimTab:CreateToggle({ Name = "Enable Trigger Bot", CurrentValue = S.triggerBot:get(), Flag = "triggerBot", Callback = cb(S.triggerBot) }))
+reg("triggerBotKey", AimTab:CreateKeybind({ Name = "Trigger Key", CurrentKeybind = normalizeKey(S.triggerBotKey:get()) or "T", HoldToInteract = false, Flag = "triggerBotKey", Callback = safeKey(S.triggerBotKey) }))
+reg("triggerBotPart", AimTab:CreateDropdown({ Name = "Trigger Part", Options = {"Head","Torso"}, CurrentOption = {S.triggerBotPart:get()}, Flag = "triggerBotPart", Callback = dd(S.triggerBotPart) }))
+reg("triggerBotFov", AimTab:CreateSlider({ Name = "Trigger FOV", Range = {0, 100}, Increment = 1, CurrentValue = S.triggerBotFov:get(), Flag = "triggerBotFov", Callback = cb(S.triggerBotFov) }))
+reg("triggerBotTeamCheck", AimTab:CreateToggle({ Name = "Trigger Team Check", CurrentValue = S.triggerBotTeamCheck:get(), Flag = "triggerBotTeamCheck", Callback = cb(S.triggerBotTeamCheck) }))
+reg("triggerBotWallCheck", AimTab:CreateToggle({ Name = "Trigger Wall Check", CurrentValue = S.triggerBotWallCheck:get(), Flag = "triggerBotWallCheck", Callback = cb(S.triggerBotWallCheck) }))
+reg("triggerBotDelay", AimTab:CreateSlider({ Name = "Trigger Delay (ms)", Range = {0, 500}, Increment = 5, CurrentValue = S.triggerBotDelay:get(), Flag = "triggerBotDelay", Callback = cb(S.triggerBotDelay) }))
+reg("triggerBotSeed", AimTab:CreateInput({ Name = "Trigger Seed", CurrentValue = tostring(S.triggerBotSeed:get()), PlaceholderText = "auto", RemoveTextAfterFocusLost = false, Flag = "triggerBotSeed", Callback = cb(S.triggerBotSeed) }))
+reg("triggerBotPrediction", AimTab:CreateDropdown({ Name = "Trigger Prediction", Options = {"auto","manual"}, CurrentOption = {S.triggerBotPrediction:get()}, Flag = "triggerBotPrediction", Callback = dd(S.triggerBotPrediction) }))
+
+VisualTab:CreateSection("Lighting")
+reg("noFog", VisualTab:CreateToggle({ Name = "No Fog", CurrentValue = S.noFog:get(), Flag = "noFog", Callback = cb(S.noFog) }))
+reg("fullbright", VisualTab:CreateToggle({ Name = "Fullbright", CurrentValue = S.fullbright:get(), Flag = "fullbright", Callback = cb(S.fullbright) }))
+
+VisualTab:CreateSection("Shot Ray")
+reg("showRay", VisualTab:CreateToggle({ Name = "Show Ray", CurrentValue = S.showRay:get(), Flag = "showRay", Callback = cb(S.showRay) }))
+reg("rayColor", VisualTab:CreateColorPicker({ Name = "Ray Color", Color = S.rayColor:get(), Flag = "rayColor", Callback = cb(S.rayColor) }))
+reg("rayLength", VisualTab:CreateSlider({ Name = "Ray Fade Delay", Range = {0.1, 5}, Increment = 0.1, CurrentValue = S.rayLength:get(), Flag = "rayLength", Callback = cb(S.rayLength) }))
+
+VisualTab:CreateSection("Skybox")
+reg("skyboxEnabled", VisualTab:CreateToggle({ Name = "Enable Skybox", CurrentValue = S.skyboxEnabled:get(), Flag = "skyboxEnabled", Callback = cb(S.skyboxEnabled) }))
+reg("skyboxPreset", VisualTab:CreateDropdown({ Name = "Skybox Preset", Options = {"Standard","Among Us","Spongebob","Deep Space","Winter","Clouded Sky"}, CurrentOption = {S.skyboxPreset:get()}, Flag = "skyboxPreset", Callback = dd(S.skyboxPreset) }))
+
+VisualTab:CreateSection("Cursor")
+reg("cursorEnabled", VisualTab:CreateToggle({ Name = "Enable Cursor", CurrentValue = S.cursorEnabled:get(), Flag = "cursorEnabled", Callback = cb(S.cursorEnabled) }))
+reg("cursorStyle", VisualTab:CreateDropdown({ Name = "Cursor Style", Options = {"Crosshair","Dot"}, CurrentOption = {S.cursorStyle:get()}, Flag = "cursorStyle", Callback = dd(S.cursorStyle) }))
+reg("cursorColor", VisualTab:CreateColorPicker({ Name = "Cursor Color", Color = S.cursorColor:get(), Flag = "cursorColor", Callback = cb(S.cursorColor) }))
+reg("cursorSize", VisualTab:CreateSlider({ Name = "Cursor Size", Range = {1, 20}, Increment = 1, CurrentValue = S.cursorSize:get(), Flag = "cursorSize", Callback = cb(S.cursorSize) }))
+
+VisualTab:CreateSection("FOV / Zoom")
+reg("fovEnabled", VisualTab:CreateToggle({ Name = "Enable FOV", CurrentValue = S.fovEnabled:get(), Flag = "fovEnabled", Callback = cb(S.fovEnabled) }))
+reg("fovValue", VisualTab:CreateSlider({ Name = "FOV Value", Range = {10, 120}, Increment = 1, CurrentValue = S.fovValue:get(), Flag = "fovValue", Callback = cb(S.fovValue) }))
+reg("zoomEnabled", VisualTab:CreateToggle({ Name = "Enable Zoom", CurrentValue = S.zoomEnabled:get(), Flag = "zoomEnabled", Callback = cb(S.zoomEnabled) }))
+reg("zoomKey", VisualTab:CreateKeybind({ Name = "Zoom Key", CurrentKeybind = normalizeKey(S.zoomKey:get()) or "Z", HoldToInteract = false, Flag = "zoomKey", Callback = safeKey(S.zoomKey) }))
+reg("zoomMode", VisualTab:CreateDropdown({ Name = "Zoom Mode", Options = {"Hold","Toggle"}, CurrentOption = {S.zoomMode:get()}, Flag = "zoomMode", Callback = dd(S.zoomMode) }))
+reg("zoomAmount", VisualTab:CreateSlider({ Name = "Zoom Amount", Range = {5, 120}, Increment = 1, CurrentValue = S.zoomAmount:get(), Flag = "zoomAmount", Callback = cb(S.zoomAmount) }))
+
+EspTab:CreateSection("Players")
+reg("espPlayers", EspTab:CreateToggle({ Name = "ESP Players", CurrentValue = S.espPlayers:get(), Flag = "espPlayers", Callback = cb(S.espPlayers) }))
+reg("espMaxDistance", EspTab:CreateSlider({ Name = "Max Distance", Range = {50, 5000}, Increment = 10, CurrentValue = S.espMaxDistance:get(), Flag = "espMaxDistance", Callback = cb(S.espMaxDistance) }))
+reg("espColor", EspTab:CreateColorPicker({ Name = "ESP Color", Color = S.espColor:get(), Flag = "espColor", Callback = cb(S.espColor) }))
+reg("sleeperColor", EspTab:CreateColorPicker({ Name = "Sleeper Color", Color = S.sleeperColor:get(), Flag = "sleeperColor", Callback = cb(S.sleeperColor) }))
+reg("teamColor", EspTab:CreateColorPicker({ Name = "Team Color", Color = S.teamColor:get(), Flag = "teamColor", Callback = cb(S.teamColor) }))
+
+reg("espBox", EspTab:CreateToggle({ Name = "ESP Box", CurrentValue = S.espBox:get(), Flag = "espBox", Callback = cb(S.espBox) }))
+reg("espBoxUseESP", EspTab:CreateToggle({ Name = "Box Use ESP Color", CurrentValue = S.espBoxUseESP:get(), Flag = "espBoxUseESP", Callback = cb(S.espBoxUseESP) }))
+reg("espBoxColor", EspTab:CreateColorPicker({ Name = "Box Color", Color = S.espBoxColor:get(), Flag = "espBoxColor", Callback = cb(S.espBoxColor) }))
+
+reg("espSkeleton", EspTab:CreateToggle({ Name = "ESP Skeleton", CurrentValue = S.espSkeleton:get(), Flag = "espSkeleton", Callback = cb(S.espSkeleton) }))
+reg("espSkeletonUseESP", EspTab:CreateToggle({ Name = "Skeleton Use ESP Color", CurrentValue = S.espSkeletonUseESP:get(), Flag = "espSkeletonUseESP", Callback = cb(S.espSkeletonUseESP) }))
+reg("espSkeletonColor", EspTab:CreateColorPicker({ Name = "Skeleton Color", Color = S.espSkeletonColor:get(), Flag = "espSkeletonColor", Callback = cb(S.espSkeletonColor) }))
+
+reg("espTracers", EspTab:CreateToggle({ Name = "ESP Tracers", CurrentValue = S.espTracers:get(), Flag = "espTracers", Callback = cb(S.espTracers) }))
+reg("espTracerUseESP", EspTab:CreateToggle({ Name = "Tracer Use ESP Color", CurrentValue = S.espTracerUseESP:get(), Flag = "espTracerUseESP", Callback = cb(S.espTracerUseESP) }))
+reg("espTracerColor", EspTab:CreateColorPicker({ Name = "Tracer Color", Color = S.espTracerColor:get(), Flag = "espTracerColor", Callback = cb(S.espTracerColor) }))
+reg("espTracerOrigin", EspTab:CreateDropdown({ Name = "Tracer Origin", Options = {"Bottom","Center"}, CurrentOption = {S.espTracerOrigin:get()}, Flag = "espTracerOrigin", Callback = dd(S.espTracerOrigin) }))
+
+reg("espName", EspTab:CreateToggle({ Name = "ESP Name", CurrentValue = S.espName:get(), Flag = "espName", Callback = cb(S.espName) }))
+reg("espWeapon", EspTab:CreateToggle({ Name = "ESP Weapon", CurrentValue = S.espWeapon:get(), Flag = "espWeapon", Callback = cb(S.espWeapon) }))
+reg("espHealth", EspTab:CreateToggle({ Name = "ESP Health", CurrentValue = S.espHealth:get(), Flag = "espHealth", Callback = cb(S.espHealth) }))
+reg("espDistance", EspTab:CreateToggle({ Name = "ESP Distance", CurrentValue = S.espDistance:get(), Flag = "espDistance", Callback = cb(S.espDistance) }))
+
+EspTab:CreateSection("X-Ray")
+reg("espXray", EspTab:CreateToggle({ Name = "Enable X-Ray", CurrentValue = S.espXray:get(), Flag = "espXray", Callback = cb(S.espXray) }))
+reg("espXrayKey", EspTab:CreateKeybind({ Name = "X-Ray Key", CurrentKeybind = normalizeKey(S.espXrayKey:get()) or "X", HoldToInteract = false, Flag = "espXrayKey", Callback = safeKey(S.espXrayKey) }))
+reg("espXrayMode", EspTab:CreateDropdown({ Name = "X-Ray Mode", Options = {"Hold","Toggle"}, CurrentOption = {S.espXrayMode:get()}, Flag = "espXrayMode", Callback = dd(S.espXrayMode) }))
+reg("espXrayDistance", EspTab:CreateSlider({ Name = "X-Ray Distance", Range = {50, 5000}, Increment = 10, CurrentValue = S.espXrayDistance:get(), Flag = "espXrayDistance", Callback = cb(S.espXrayDistance) }))
+reg("espXrayTransparency", EspTab:CreateSlider({ Name = "X-Ray Transparency", Range = {0, 1}, Increment = 0.05, CurrentValue = S.espXrayTransparency:get(), Flag = "espXrayTransparency", Callback = cb(S.espXrayTransparency) }))
+reg("espXrayFillTransparency", EspTab:CreateSlider({ Name = "X-Ray Fill", Range = {0, 1}, Increment = 0.05, CurrentValue = S.espXrayFillTransparency:get(), Flag = "espXrayFillTransparency", Callback = cb(S.espXrayFillTransparency) }))
+reg("espXrayOutlineTransparency", EspTab:CreateSlider({ Name = "X-Ray Outline", Range = {0, 1}, Increment = 0.05, CurrentValue = S.espXrayOutlineTransparency:get(), Flag = "espXrayOutlineTransparency", Callback = cb(S.espXrayOutlineTransparency) }))
+
+EspTab:CreateSection("Resources")
+reg("espResources", EspTab:CreateToggle({ Name = "ESP Resources", CurrentValue = S.espResources:get(), Flag = "espResources", Callback = cb(S.espResources) }))
+reg("espResBox", EspTab:CreateToggle({ Name = "Show Box", CurrentValue = S.espResBox:get(), Flag = "espResBox", Callback = cb(S.espResBox) }))
+reg("espResName", EspTab:CreateToggle({ Name = "Show Name", CurrentValue = S.espResName:get(), Flag = "espResName", Callback = cb(S.espResName) }))
+reg("espResDistance", EspTab:CreateToggle({ Name = "Show Distance", CurrentValue = S.espResDistance:get(), Flag = "espResDistance", Callback = cb(S.espResDistance) }))
+reg("espResHighlight", EspTab:CreateToggle({ Name = "Highlight", CurrentValue = S.espResHighlight:get(), Flag = "espResHighlight", Callback = cb(S.espResHighlight) }))
+reg("espResHighlightFillTransparency", EspTab:CreateSlider({ Name = "Highlight Fill", Range = {0, 1}, Increment = 0.05, CurrentValue = S.espResHighlightFillTransparency:get(), Flag = "espResHighlightFillTransparency", Callback = cb(S.espResHighlightFillTransparency) }))
+reg("espResHighlightOutlineTransparency", EspTab:CreateSlider({ Name = "Highlight Outline", Range = {0, 1}, Increment = 0.05, CurrentValue = S.espResHighlightOutlineTransparency:get(), Flag = "espResHighlightOutlineTransparency", Callback = cb(S.espResHighlightOutlineTransparency) }))
+reg("espResMaxDistance", EspTab:CreateSlider({ Name = "Resource Max Distance", Range = {50, 2000}, Increment = 10, CurrentValue = S.espResMaxDistance:get(), Flag = "espResMaxDistance", Callback = cb(S.espResMaxDistance) }))
+reg("espResColorTrees", EspTab:CreateColorPicker({ Name = "Tree Color", Color = S.espResColorTrees:get(), Flag = "espResColorTrees", Callback = cb(S.espResColorTrees) }))
+reg("espResColorStone", EspTab:CreateColorPicker({ Name = "Stone Color", Color = S.espResColorStone:get(), Flag = "espResColorStone", Callback = cb(S.espResColorStone) }))
+reg("espResColorMetal", EspTab:CreateColorPicker({ Name = "Metal Color", Color = S.espResColorMetal:get(), Flag = "espResColorMetal", Callback = cb(S.espResColorMetal) }))
+reg("espResColorSulfur", EspTab:CreateColorPicker({ Name = "Sulfur Color", Color = S.espResColorSulfur:get(), Flag = "espResColorSulfur", Callback = cb(S.espResColorSulfur) }))
+reg("espResColorHQ", EspTab:CreateColorPicker({ Name = "HQ Ore Color", Color = S.espResColorHQ:get(), Flag = "espResColorHQ", Callback = cb(S.espResColorHQ) }))
+reg("espResColorHQMore", EspTab:CreateColorPicker({ Name = "HQ More Color", Color = S.espResColorHQMore:get(), Flag = "espResColorHQMore", Callback = cb(S.espResColorHQMore) }))
+reg("espResColorOther", EspTab:CreateColorPicker({ Name = "Other Color", Color = S.espResColorOther:get(), Flag = "espResColorOther", Callback = cb(S.espResColorOther) }))
+
+EspTab:CreateSection("Team Manager")
+
+local function getAllPlayerNames()
+    local seen, names = {}, {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and not seen[p.Name:lower()] then
+            seen[p.Name:lower()] = true
+            table.insert(names, p.Name)
+        end
+    end
+    for _, n in ipairs(S.teamPlayers:get() or {}) do
+        if type(n) == "string" and n ~= "" and not seen[n:lower()] then
+            seen[n:lower()] = true
+            table.insert(names, n)
+        end
+    end
+    return names
+end
+
+local teamParagraph
+local teamDropdown
+
+local function updateTeamUI()
+    local team = S.teamPlayers:get() or {}
+    local text = #team > 0 and table.concat(team, ", ") or "Empty"
+    if teamParagraph then
+        pcall(function() teamParagraph:Set({ Title = "Current Team", Content = text }) end)
+    end
+    if teamDropdown then
+        pcall(function() teamDropdown:Refresh(getAllPlayerNames(), false) end)
+        pcall(function() teamDropdown:Set(team) end)
+    end
+end
+
+teamDropdown = EspTab:CreateDropdown({
+    Name = "Pick Players",
+    Options = getAllPlayerNames(),
+    CurrentOption = S.teamPlayers:get(),
+    Multi = true,
+    Flag = "teamPlayersDropdown",
+    Callback = function(opt)
+        if type(opt) == "table" then
+            S.teamPlayers:set(opt)
+            updateTeamUI()
+        end
+    end,
+})
+
+EspTab:CreateInput({
+    Name = "Player Nickname",
+    CurrentValue = S.teamNick:get(),
+    PlaceholderText = "Name (comma separated)",
+    RemoveTextAfterFocusLost = false,
+    Flag = "teamNick",
+    Callback = cb(S.teamNick),
+})
+
+EspTab:CreateButton({
+    Name = "Add To Team",
+    Callback = function()
+        local cur = {}
+        for _, n in ipairs(S.teamPlayers:get() or {}) do cur[n:lower()] = n end
+        for _, n in ipairs((teamDropdown and teamDropdown.CurrentOption) or {}) do
+            if type(n) == "string" and n ~= "" then cur[n:lower()] = n end
+        end
+        local raw = tostring(S.teamNick:get() or "")
+        for nick in raw:gmatch("[^,%s]+") do
+            if nick ~= "" then cur[nick:lower()] = nick end
+        end
+        local out = {}
+        for _, n in pairs(cur) do table.insert(out, n) end
+        S.teamPlayers:set(out)
+        updateTeamUI()
+    end,
+})
+
+EspTab:CreateButton({
+    Name = "Remove From Team",
+    Callback = function()
+        local rem = {}
+        for _, n in ipairs((teamDropdown and teamDropdown.CurrentOption) or {}) do
+            if type(n) == "string" then rem[n:lower()] = true end
+        end
+        local raw = tostring(S.teamNick:get() or "")
+        for nick in raw:gmatch("[^,%s]+") do
+            if nick ~= "" then rem[nick:lower()] = true end
+        end
+        local out = {}
+        for _, n in ipairs(S.teamPlayers:get() or {}) do
+            if not rem[n:lower()] then table.insert(out, n) end
+        end
+        S.teamPlayers:set(out)
+        updateTeamUI()
+    end,
+})
+
+EspTab:CreateButton({
+    Name = "Clear Team",
+    Callback = function()
+        S.teamPlayers:set({})
+        updateTeamUI()
+    end,
+})
+
+EspTab:CreateButton({
+    Name = "Refresh Players",
+    Callback = function()
+        updateTeamUI()
+    end,
+})
+
+teamParagraph = EspTab:CreateParagraph({
+    Title = "Current Team",
+    Content = (#(S.teamPlayers:get() or {}) > 0) and table.concat(S.teamPlayers:get(), ", ") or "Empty",
+})
+
+PlayerTab:CreateSection("Fly")
+reg("flyEnabled", PlayerTab:CreateToggle({ Name = "Enable Fly", CurrentValue = S.flyEnabled:get(), Flag = "flyEnabled", Callback = cb(S.flyEnabled) }))
+reg("flyKey", PlayerTab:CreateKeybind({ Name = "Fly Key", CurrentKeybind = normalizeKey(S.flyKey:get()) or "G", HoldToInteract = false, Flag = "flyKey", Callback = safeKey(S.flyKey) }))
+reg("flyMode", PlayerTab:CreateDropdown({ Name = "Fly Mode", Options = {"Hold","Toggle"}, CurrentOption = {S.flyMode:get()}, Flag = "flyMode", Callback = dd(S.flyMode) }))
+reg("flySpeed", PlayerTab:CreateSlider({ Name = "Fly Speed", Range = {10, 500}, Increment = 5, CurrentValue = S.flySpeed:get(), Flag = "flySpeed", Callback = cb(S.flySpeed) }))
+
+PlayerTab:CreateSection("Noclip")
+reg("noclipEnabled", PlayerTab:CreateToggle({ Name = "Enable Noclip", CurrentValue = S.noclipEnabled:get(), Flag = "noclipEnabled", Callback = cb(S.noclipEnabled) }))
+reg("noclipKey", PlayerTab:CreateKeybind({ Name = "Noclip Key", CurrentKeybind = normalizeKey(S.noclipKey:get()) or "N", HoldToInteract = false, Flag = "noclipKey", Callback = safeKey(S.noclipKey) }))
+reg("noclipMode", PlayerTab:CreateDropdown({ Name = "Noclip Mode", Options = {"Hold","Toggle"}, CurrentOption = {S.noclipMode:get()}, Flag = "noclipMode", Callback = dd(S.noclipMode) }))
+
+PlayerTab:CreateSection("Freecam")
+reg("freecamEnabled", PlayerTab:CreateToggle({ Name = "Enable Freecam", CurrentValue = S.freecamEnabled:get(), Flag = "freecamEnabled", Callback = cb(S.freecamEnabled) }))
+reg("freecamKey", PlayerTab:CreateKeybind({ Name = "Freecam Key", CurrentKeybind = normalizeKey(S.freecamKey:get()) or "F", HoldToInteract = false, Flag = "freecamKey", Callback = safeKey(S.freecamKey) }))
+reg("freecamMode", PlayerTab:CreateDropdown({ Name = "Freecam Mode", Options = {"Hold","Toggle"}, CurrentOption = {S.freecamMode:get()}, Flag = "freecamMode", Callback = dd(S.freecamMode) }))
+
+PlayerTab:CreateSection("Floor Drop")
+reg("floorDropEnabled", PlayerTab:CreateToggle({ Name = "Enable Floor Drop", CurrentValue = S.floorDropEnabled:get(), Flag = "floorDropEnabled", Callback = cb(S.floorDropEnabled) }))
+reg("floorDropKey", PlayerTab:CreateKeybind({ Name = "Floor Drop Key", CurrentKeybind = normalizeKey(S.floorDropKey:get()) or "H", HoldToInteract = false, Flag = "floorDropKey", Callback = safeKey(S.floorDropKey) }))
+reg("floorDropMode", PlayerTab:CreateDropdown({ Name = "Floor Drop Mode", Options = {"Hold","Toggle"}, CurrentOption = {S.floorDropMode:get()}, Flag = "floorDropMode", Callback = dd(S.floorDropMode) }))
+
+PlayerTab:CreateSection("Long Neck")
+reg("longNeck", PlayerTab:CreateToggle({ Name = "Long Neck", CurrentValue = S.longNeck:get(), Flag = "longNeck", Callback = cb(S.longNeck) }))
+reg("longNeckHeight", PlayerTab:CreateSlider({ Name = "Neck Height", Range = {1, 50}, Increment = 1, CurrentValue = S.longNeckHeight:get(), Flag = "longNeckHeight", Callback = cb(S.longNeckHeight) }))
+
+PlayerTab:CreateSection("Misc")
+reg("disableJumpLimiter", PlayerTab:CreateToggle({ Name = "Disable Jump Limiter", CurrentValue = S.disableJumpLimiter:get(), Flag = "disableJumpLimiter", Callback = cb(S.disableJumpLimiter) }))
+reg("disableFootsteps", PlayerTab:CreateToggle({ Name = "Disable Footsteps", CurrentValue = S.disableFootsteps:get(), Flag = "disableFootsteps", Callback = cb(S.disableFootsteps) }))
+reg("disableAnimate", PlayerTab:CreateToggle({ Name = "Disable Animate", CurrentValue = S.disableAnimate:get(), Flag = "disableAnimate", Callback = cb(S.disableAnimate) }))
+
+PlayerTab:CreateSection("Animation Loader")
+reg("animLoaderId", PlayerTab:CreateInput({ Name = "Animation ID", CurrentValue = S.animLoaderId:get(), PlaceholderText = "rbxassetid://", RemoveTextAfterFocusLost = false, Flag = "animLoaderId", Callback = cb(S.animLoaderId) }))
+reg("animLoaderSpeed", PlayerTab:CreateSlider({ Name = "Animation Speed", Range = {0.1, 5}, Increment = 0.05, CurrentValue = S.animLoaderSpeed:get(), Flag = "animLoaderSpeed", Callback = cb(S.animLoaderSpeed) }))
+reg("animLoaderOverlay", PlayerTab:CreateToggle({ Name = "Overlay", CurrentValue = S.animLoaderOverlay:get(), Flag = "animLoaderOverlay", Callback = cb(S.animLoaderOverlay) }))
+PlayerTab:CreateButton({ Name = "Play Animation", Callback = function() if loadCustomAnimation then loadCustomAnimation() end end })
+PlayerTab:CreateButton({ Name = "Stop Animation", Callback = function() if stopCustomAnimation then stopCustomAnimation() end end })
+
+reg("autoFarm", FarmTab:CreateToggle({ Name = "Auto Farm", CurrentValue = S.autoFarm:get(), Flag = "autoFarm", Callback = cb(S.autoFarm) }))
+reg("autoFarmDistance", FarmTab:CreateSlider({ Name = "Farm Distance", Range = {5, 100}, Increment = 1, CurrentValue = S.autoFarmDistance:get(), Flag = "autoFarmDistance", Callback = cb(S.autoFarmDistance) }))
+reg("autoFarmDelay", FarmTab:CreateSlider({ Name = "Swing Delay", Range = {0.05, 1}, Increment = 0.01, CurrentValue = S.autoFarmDelay:get(), Flag = "autoFarmDelay", Callback = cb(S.autoFarmDelay) }))
+reg("autoFarmShowTarget", FarmTab:CreateToggle({ Name = "Show Target Highlight", CurrentValue = S.autoFarmShowTarget:get(), Flag = "autoFarmShowTarget", Callback = cb(S.autoFarmShowTarget) }))
+
+MiscTab:CreateSection("Inventory Buttons")
+reg("dropAllButton", MiscTab:CreateToggle({ Name = "Show Drop All Button", CurrentValue = S.dropAllButton:get(), Flag = "dropAllButton", Callback = cb(S.dropAllButton) }))
+reg("dropInvButton", MiscTab:CreateToggle({ Name = "Show Drop Inv Button", CurrentValue = S.dropInvButton:get(), Flag = "dropInvButton", Callback = cb(S.dropInvButton) }))
+
+MiscTab:CreateButton({
+    Name = "Unload Script",
+    Callback = function()
+        pcall(function() if getgenv().BismuthUnload then getgenv().BismuthUnload() end end)
+        pcall(function() Rayfield:Destroy() end)
+        pcall(function() Window:Destroy() end)
+    end,
+})
+
+SetTab:CreateSection("Config")
+
+local CONFIG_FOLDER = "BismuthConfigs"
+local memoryConfigs = {}
+
+local function ensureFolder()
+    pcall(function()
+        if not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
+    end)
+end
+
+local function listConfigs()
+    ensureFolder()
+    local set, out = {}, {}
+    pcall(function()
+        if listfiles then
+            for _, f in ipairs(listfiles(CONFIG_FOLDER)) do
+                local name = tostring(f):match("([^/\\]+)%.json$")
+                if name and not set[name] then set[name] = true table.insert(out, name) end
+            end
+        end
+    end)
+    for name in pairs(memoryConfigs) do
+        if not set[name] then set[name] = true table.insert(out, name) end
+    end
+    table.sort(out)
+    if #out == 0 then out = {"default"} end
+    return out
+end
+
+local function serialize(v)
+    if typeof(v) == "Color3" then
+        return { __type = "Color3", r = v.R, g = v.G, b = v.B }
+    elseif type(v) == "table" then
+        local t = {}
+        for k, val in pairs(v) do t[k] = serialize(val) end
+        return t
+    end
+    return v
+end
+
+local function deserialize(v)
+    if type(v) == "table" then
+        if v.__type == "Color3" then return Color3.new(v.r, v.g, v.b) end
+        for k, val in pairs(v) do v[k] = deserialize(val) end
+        return v
+    end
+    return v
+end
+
+local function saveConfig(name)
+    ensureFolder()
+    local data = {}
+    for k, obj in pairs(S) do
+        if type(obj) == "table" and obj.get then
+            data[k] = serialize(obj:get())
+        end
+    end
+    local path = CONFIG_FOLDER .. "/" .. name .. ".json"
+    local ok = pcall(function() writefile(path, HttpService:JSONEncode(data)) end)
+    if not ok then memoryConfigs[name] = data end
+end
+
+local function loadConfig(name)
+    local path = CONFIG_FOLDER .. "/" .. name .. ".json"
+    local data = nil
+    pcall(function()
+        if isfile and isfile(path) then
+            data = HttpService:JSONDecode(readfile(path))
+        end
+    end)
+    if not data then data = memoryConfigs[name] end
+    if type(data) ~= "table" then return end
+    for k, v in pairs(data) do
+        v = deserialize(v)
+        if k == "teamPlayers" and type(v) ~= "table" then v = {} end
+        if S[k] and S[k].set then pcall(function() S[k]:set(v) end) end
+        local elem = uiElements[k]
+        if elem and elem.Set then
+            local target = (k:lower():find("key")) and normalizeKey(v) or v
+            local ok = pcall(function() elem:Set(target) end)
+            if not ok and type(target) == "string" then
+                pcall(function() elem:Set({target}) end)
+            end
+        end
+    end
+    updateTeamUI()
+end
+
+local function deleteConfig(name)
+    local path = CONFIG_FOLDER .. "/" .. name .. ".json"
+    pcall(function() if delfile then delfile(path) end end)
+    memoryConfigs[name] = nil
+end
+
+local configParagraph
+local configDropdown
+
+local function refreshConfigs(selectName)
+    local list = listConfigs()
+    S.configList:set(list)
+    local selected = selectName or S.selectedConfig:get()
+    if not selected or selected == "" or not table.find(list, selected) then
+        selected = list[1] or "default"
+        S.selectedConfig:set(selected)
+    end
+    if configDropdown then
+        pcall(function() configDropdown:Refresh(list, false) end)
+        pcall(function() configDropdown:Set({ selected }) end)
+    end
+    if configParagraph then
+        pcall(function() configParagraph:Set({ Title = "Available Configs", Content = table.concat(list, ", ") }) end)
+    end
+end
+
+SetTab:CreateInput({
+    Name = "Config Name",
+    CurrentValue = S.configName:get(),
+    PlaceholderText = "default",
+    RemoveTextAfterFocusLost = false,
+    Flag = "configName",
+    Callback = cb(S.configName),
+})
+
+configDropdown = SetTab:CreateDropdown({
+    Name = "Select Config",
+    Options = listConfigs(),
+    CurrentOption = { S.selectedConfig:get() ~= "" and S.selectedConfig:get() or "default" },
+    Flag = "selectedConfig",
+    Callback = dd(S.selectedConfig),
+})
+
+SetTab:CreateButton({
+    Name = "Save Config",
+    Callback = function()
+        local name = tostring(S.configName:get() or ""):gsub("%s+", "")
+        if name == "" then name = S.selectedConfig:get() or "default" end
+        saveConfig(name)
+        S.selectedConfig:set(name)
+        refreshConfigs(name)
+    end,
+})
+
+SetTab:CreateButton({
+    Name = "Load Config",
+    Callback = function()
+        local name = S.selectedConfig:get()
+        if not name or name == "" then return end
+        loadConfig(name)
+        refreshConfigs(name)
+    end,
+})
+
+SetTab:CreateButton({
+    Name = "Delete Config",
+    Callback = function()
+        local name = S.selectedConfig:get()
+        if not name or name == "" then return end
+        deleteConfig(name)
+        refreshConfigs(nil)
+    end,
+})
+
+configParagraph = SetTab:CreateParagraph({
+    Title = "Available Configs",
+    Content = table.concat(listConfigs(), ", "),
+})
+
+refreshConfigs(nil)
+updateTeamUI()
