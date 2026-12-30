@@ -32,7 +32,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local SoundService = game:GetService("SoundService")
 
-local Version = "2.0.3 Beta Private"
+local Version = "2.1 Private"
 local HubName = "Bismuth"
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
@@ -2677,6 +2677,7 @@ local function dd(stateObj)
     end
 end
 
+local ChangeTab = Window:CreateTab("Changelogs", nil)
 local AimTab    = Window:CreateTab("Aimbot", nil)
 local VisualTab = Window:CreateTab("Visual", nil)
 local EspTab    = Window:CreateTab("ESP", nil)
@@ -2684,6 +2685,59 @@ local FarmTab   = Window:CreateTab("Farm", nil)
 local PlayerTab = Window:CreateTab("Player", nil)
 local MiscTab   = Window:CreateTab("Misc", nil)
 local SetTab    = Window:CreateTab("Settings", nil)
+
+-- ═══════════════ CHANGELOGS ═══════════════
+ChangeTab:CreateSection("Latest Changes")
+
+ChangeTab:CreateParagraph({
+    Title = "2.0.3 Beta Private",
+    Content = table.concat({
+        "• Migrated the whole GUI from Iris to Rayfield.",
+        "• Added a built-in Config Manager (save / load / delete).",
+        "• Added Team Manager: pick players from the list or enter a nickname manually.",
+        "• Added a live preview of the current team.",
+        "• Fixed keybinds returning Enum strings after loading a config.",
+        "• Fixed Hold mode not working for aimbot, silent aim, zoom, xray, freecam and floor drop.",
+        "• Fixed Zoom and FOV logic; both are now independent and reset correctly after respawn.",
+        "• Fixed GUI disappearing after character death (ResetOnSpawn = false).",
+        "• Removed non-working Theme, UI Scale, Toggle Key, GUI Visible and Watermark controls.",
+        "• Simplified the Config Manager: only Save / Load / Delete are left.",
+    }, "\n"),
+})
+
+ChangeTab:CreateSection("Previous")
+
+ChangeTab:CreateParagraph({
+    Title = "2.1",
+    Content = table.concat({
+        "• Released as full version.",
+        "• Switched to new gui, to reduce ui bugs.",
+        "• Fixed little errors.",
+    }, "\n"),
+})
+
+ChangeTab:CreateParagraph({
+    Title = "2.0.0",
+    Content = table.concat({
+        "• Silent Aim now supports Bow, DoubleBarrel and regular Firearms.",
+        "• Added ballistic prediction with auto / manual modes.",
+        "• Added Trigger Bot with configurable delay and prediction.",
+        "• Added X-Ray with Hold / Toggle modes.",
+        "• Added Resource ESP with per-type colors and distance limits.",
+        "• Added Auto Farm with target highlight.",
+        "• Added Fly, Noclip, Freecam, Floor Drop and Long Neck.",
+        "• Added Animation Loader with overlay option.",
+    }, "\n"),
+})
+
+ChangeTab:CreateParagraph({
+    Title = "1.x",
+    Content = table.concat({
+        "• Initial release based on Iris library.",
+        "• Basic Aimbot, ESP, Lighting and Cursor features.",
+        "• First version of the Team Manager.",
+    }, "\n"),
+})
 
 AimTab:CreateSection("Aimbot")
 reg("aimbot", AimTab:CreateToggle({ Name = "Enable Aimbot", CurrentValue = S.aimbot:get(), Flag = "aimbot", Callback = cb(S.aimbot) }))
