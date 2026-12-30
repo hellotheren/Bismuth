@@ -1966,7 +1966,7 @@ local function getInputKey(input, keyString)
 end
 
 local zoomHeld, zoomToggled = false, false
-local defaultFov = nil
+local defaultFov = 80
 local floorDropHeld, floorDropToggled = false, false
 
 cheat.utility.new_renderstepped(function()
@@ -2690,7 +2690,20 @@ local SetTab    = Window:CreateTab("Settings", nil)
 ChangeTab:CreateSection("Latest Changes")
 
 ChangeTab:CreateParagraph({
-    Title = "2.0.3 Beta Private",
+    Title = "2.1 Private",
+    Content = table.concat({
+        "• Released as full version.",
+        "• Switched to new gui, to reduce ui bugs.",
+        "• Fixed little errors.",
+    }, "\n"),
+})
+
+
+
+ChangeTab:CreateSection("Previous")
+
+ChangeTab:CreateParagraph({
+    Title = "2.0.3",
     Content = table.concat({
         "• Migrated the whole GUI from Iris to Rayfield.",
         "• Added a built-in Config Manager (save / load / delete).",
@@ -2705,19 +2718,8 @@ ChangeTab:CreateParagraph({
     }, "\n"),
 })
 
-ChangeTab:CreateSection("Previous")
-
 ChangeTab:CreateParagraph({
-    Title = "2.1",
-    Content = table.concat({
-        "• Released as full version.",
-        "• Switched to new gui, to reduce ui bugs.",
-        "• Fixed little errors.",
-    }, "\n"),
-})
-
-ChangeTab:CreateParagraph({
-    Title = "2.0.0",
+    Title = "2.x.x",
     Content = table.concat({
         "• Silent Aim now supports Bow, DoubleBarrel and regular Firearms.",
         "• Added ballistic prediction with auto / manual modes.",
