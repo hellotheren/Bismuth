@@ -2613,7 +2613,7 @@ local launch = function()
                 end
                 Iris.End()
 
-                Iris.Tree({"Silent Aim (Fire + Bow + Double Barrel)"})
+                Iris.Tree({"Silent Aim"})
                 do
                     Iris.Checkbox({"Enable"}, { isChecked = S.silentAim })
                     if not isMobile then
@@ -2631,7 +2631,7 @@ local launch = function()
                     Iris.SliderNum({"Max Distance", 10, 0, 2000}, { number = S.silentAimMaxDistance })
                     Iris.InputText({"Seed (auto or number)"}, { text = S.silentAimSeed })
                     Iris.Checkbox({"Auto Fire"}, { isChecked = S.silentAimAutoFire })
-                    Iris.SliderNum({"Fire Rate (shots/s)", 1, 1, 30}, { number = S.silentAimFireRate })
+                    Iris.SliderNum({"Fire Rate (shots/s)", 1, 1, 100}, { number = S.silentAimFireRate })
                     Iris.ComboArray({"Prediction"}, { index = S.silentAimPrediction }, { "auto", "manual" })
                     Iris.SliderNum({"Prediction Time", 0.01, 0, 1}, { number = S.silentAimPredictionTime })
                     Iris.Checkbox({"Team Check"}, { isChecked = S.silentAimTeamCheck })
@@ -2645,7 +2645,7 @@ local launch = function()
                 end
                 Iris.End()
 
-                Iris.Tree({"Trigger Bot (Fire remote)"})
+                Iris.Tree({"Trigger Bot"})
                 do
                     Iris.Checkbox({"Enable"}, { isChecked = S.triggerBot })
                     if not isMobile then Iris.InputText({"Key"}, { text = S.triggerBotKey }) end
