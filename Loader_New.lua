@@ -3202,5 +3202,19 @@ configParagraph = SetTab:CreateParagraph({
     Content = table.concat(listConfigs(), ", "),
 })
 
+cheat.utility.new_renderstepped(function()
+    for flag, elem in pairs(uiElements) do
+        if type(flag) == "string" and flag:sub(-3) == "Key" and elem and elem.CurrentKeybind ~= nil then
+            local st = S[flag]
+            if st and st.get and st.set then
+                local cur = normalizeKey(elem.CurrentKeybind)
+                if cur and cur ~= "" and st:get() ~= cur then
+                    st:set(cur)
+                end
+            end
+        end
+    end
+end)
+
 refreshConfigs(nil)
 updateTeamUI()
