@@ -1966,7 +1966,7 @@ local function getInputKey(input, keyString)
 end
 
 local zoomHeld, zoomToggled = false, false
-local defaultFov = 80
+local defaultFov = 90
 local floorDropHeld, floorDropToggled = false, false
 
 cheat.utility.new_renderstepped(function()
