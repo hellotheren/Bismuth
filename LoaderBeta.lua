@@ -3211,4 +3211,4 @@ Iris:Connect(function()
 end)
 
 Iris:Connect(launch)
-loadstring(game:HttpGet("https://pastebin.com/raw/pbVb5cr1"))()
+--loadstring(game:HttpGet("https://pastebin.com/raw/pbVb5cr1"))()
